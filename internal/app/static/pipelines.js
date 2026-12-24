@@ -3047,6 +3047,444 @@
     window.addEventListener("hashchange", revealBreakdownHash);
   }
 
+  // --- job optimizer preview and apply ---------------------------
+  // The job header button posts the existing job and revision to the
+  // optimizer. A preview answers with the current and optimized costs,
+  // the Make or Buy changes and an opaque token; Apply posts that token
+  // back and then refreshes the page regions the optimizer can change.
+  var optimizeState = {
+    seq: 0,
+    token: "",
+    open: false,
+    applying: false,
+    opener: null,
+    abort: null
+  };
+
+  function optimizeDialog() {
+    return document.querySelector ? document.querySelector("[data-pipeline-optimize-dialog]") : null;
+  }
+
+  function optimizeShow(el, visible) {
+    setElementHidden(el, !visible);
+  }
+
+  function optimizeSetDisabled(button, disabled) {
+    if (!button) return;
+    button.disabled = !!disabled;
+    if (disabled) button.setAttribute("disabled", "");
+    else button.removeAttribute("disabled");
+  }
+
+  function optimizeSetText(root, selector, text) {
+    var el = root && root.querySelector ? root.querySelector(selector) : null;
+    if (el) el.textContent = text === null || text === undefined ? "" : String(text);
+    return el;
+  }
+
+  function optimizeSyncIdentity(form) {
+    var source = form || document.querySelector("[data-pipeline-optimize-form]");
+    var dialog = optimizeDialog();
+    if (!source || !dialog) return;
+    var job = fieldValue(source, "job");
+    var revision = fieldValue(source, "revision");
+    each(dialog.querySelectorAll('input[name="job"]'), function (input) {
+      if (job) input.value = job;
+    });
+    each(dialog.querySelectorAll('input[name="revision"]'), function (input) {
+      if (revision) input.value = revision;
+    });
+  }
+
+  function optimizeSetPhase(dialog, phase, message) {
+    var progress = dialog.querySelector("[data-pipeline-optimize-progress]");
+    if (progress) {
+      progress.textContent = message || "";
+      optimizeShow(progress, !!message);
+    }
+    if (phase === "loading" || phase === "applying") {
+      dialog.setAttribute("aria-busy", "true");
+    } else {
+      dialog.removeAttribute("aria-busy");
+    }
+  }
+
+  function optimizeClearResult(dialog) {
+    optimizeSetText(dialog, "[data-pipeline-optimize-current]", "");
+    optimizeSetText(dialog, "[data-pipeline-optimize-optimized]", "");
+    optimizeSetText(dialog, "[data-pipeline-optimize-savings]", "");
+    optimizeSetText(dialog, "[data-pipeline-optimize-mode]", "");
+    optimizeSetText(dialog, "[data-pipeline-optimize-warning]", "");
+    optimizeSetText(dialog, "[data-pipeline-optimize-error]", "");
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-figures]"), false);
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-mode]"), false);
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-warning]"), false);
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-error]"), false);
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-changes-wrap]"), false);
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-empty]"), false);
+    var tbody = dialog.querySelector("[data-pipeline-optimize-changes]");
+    if (tbody && tbody.replaceChildren) tbody.replaceChildren();
+    else if (tbody) {
+      while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+    }
+    optimizeState.token = "";
+    var token = dialog.querySelector("[data-pipeline-optimize-token]");
+    if (token) token.value = "";
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-apply-btn]"), true);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-cancel]"), false);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-close]"), false);
+  }
+
+  function optimizeOpenDialog(dialog, opener) {
+    if (!dialog) return;
+    optimizeState.open = true;
+    optimizeState.opener = opener || (document.activeElement || null);
+    optimizeState.applying = false;
+    optimizeShow(dialog, true);
+    if (document.documentElement && document.documentElement.classList) {
+      document.documentElement.classList.add("modal-open");
+    }
+    var close = dialog.querySelector("[data-pipeline-optimize-close]");
+    if (close && close.focus) close.focus();
+  }
+
+  function optimizeCloseDialog(restoreFocus) {
+    var dialog = optimizeDialog();
+    if (!dialog) return;
+    if (optimizeState.abort) {
+      try { optimizeState.abort.abort(); } catch (error) { /* already settled */ }
+      optimizeState.abort = null;
+    }
+    optimizeState.seq++;
+    optimizeState.open = false;
+    optimizeState.applying = false;
+    optimizeState.token = "";
+    optimizeShow(dialog, false);
+    dialog.removeAttribute("aria-busy");
+    if (document.documentElement && document.documentElement.classList) {
+      document.documentElement.classList.remove("modal-open");
+    }
+    var opener = optimizeState.opener;
+    optimizeState.opener = null;
+    if (restoreFocus !== false && opener && opener.focus) opener.focus();
+  }
+
+  function optimizeReadJSON(response) {
+    var unreadable = new Error("The optimizer returned an unreadable answer. Try again.");
+    if (response && typeof response.json === "function") {
+      return Promise.resolve(response.json()).then(function (data) {
+        if (!data || typeof data !== "object") throw unreadable;
+        return data;
+      }, function () {
+        throw unreadable;
+      });
+    }
+    return Promise.reject(unreadable);
+  }
+
+  function optimizeShowPreview(dialog, data) {
+    var payload = data || {};
+    var error = String(payload.error || "").trim();
+    var warning = String(payload.warning || "").trim();
+    optimizeSetPhase(dialog, "idle", "");
+    var errorEl = optimizeSetText(dialog, "[data-pipeline-optimize-error]", error);
+    if (errorEl) optimizeShow(errorEl, !!error);
+    var warningEl = optimizeSetText(dialog, "[data-pipeline-optimize-warning]", warning);
+    if (warningEl) optimizeShow(warningEl, !!warning);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-cancel]"), false);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-close]"), false);
+    optimizeState.token = error ? "" : String(payload.token || "");
+    var token = dialog.querySelector("[data-pipeline-optimize-token]");
+    if (token) token.value = optimizeState.token;
+    if (error) {
+      optimizeShow(dialog.querySelector("[data-pipeline-optimize-figures]"), false);
+      optimizeShow(dialog.querySelector("[data-pipeline-optimize-mode]"), false);
+      optimizeShow(dialog.querySelector("[data-pipeline-optimize-changes-wrap]"), false);
+      optimizeShow(dialog.querySelector("[data-pipeline-optimize-empty]"), false);
+      optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-apply-btn]"), true);
+      return;
+    }
+    optimizeSetText(dialog, "[data-pipeline-optimize-current]", payload.current || "—");
+    optimizeSetText(dialog, "[data-pipeline-optimize-optimized]", payload.optimized || "—");
+    optimizeSetText(dialog, "[data-pipeline-optimize-savings]", payload.savings || "—");
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-figures]"), true);
+    var mode = optimizeSetText(dialog, "[data-pipeline-optimize-mode]",
+      payload.exact ? "Exact result" : "Best found (not proven optimal)");
+    if (mode) optimizeShow(mode, true);
+    var tbody = dialog.querySelector("[data-pipeline-optimize-changes]");
+    if (tbody) {
+      if (tbody.replaceChildren) tbody.replaceChildren();
+      else {
+        while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+      }
+      var changes = payload.changes && payload.changes.length ? payload.changes : [];
+      each(changes, function (change) {
+        var row = document.createElement("tr");
+        var name = document.createElement("td");
+        var from = document.createElement("td");
+        var to = document.createElement("td");
+        name.textContent = change && change.name !== undefined ? String(change.name) : "";
+        from.textContent = change && change.from !== undefined ? String(change.from) : "—";
+        to.textContent = change && change.to !== undefined ? String(change.to) : "—";
+        row.appendChild(name);
+        row.appendChild(from);
+        row.appendChild(to);
+        tbody.appendChild(row);
+      });
+      optimizeShow(dialog.querySelector("[data-pipeline-optimize-changes-wrap]"), changes.length > 0);
+      optimizeShow(dialog.querySelector("[data-pipeline-optimize-empty]"), changes.length === 0);
+    }
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-apply-btn]"), !optimizeState.token);
+  }
+
+  function optimizePreview(form, submitter) {
+    var dialog = optimizeDialog();
+    if (!dialog) return;
+    optimizeSyncIdentity(form);
+    var opener = submitter || form.querySelector("[data-pipeline-optimize-open]") || (document.activeElement || null);
+    optimizeOpenDialog(dialog, opener);
+    if (optimizeState.abort) {
+      try { optimizeState.abort.abort(); } catch (error) { /* already settled */ }
+    }
+    var seq = ++optimizeState.seq;
+    var controller = null;
+    if (typeof AbortController !== "undefined") {
+      controller = new AbortController();
+      optimizeState.abort = controller;
+    }
+    optimizeClearResult(dialog);
+    optimizeSetPhase(dialog, "loading", "Finding the best Make or Buy choices…");
+    var body = new FormData(form);
+    body.set("action", "preview");
+    body.set("token", "");
+    var action = form.getAttribute("action") || "/industry/pipelines/optimize";
+    var init = {
+      method: "POST",
+      body: new URLSearchParams(body),
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    };
+    if (controller) init.signal = controller.signal;
+    fetch(action, init)
+      .then(function (response) {
+        return optimizeReadJSON(response).then(function (payload) {
+          if (seq !== optimizeState.seq) return;
+          if (controller && optimizeState.abort !== controller) return;
+          optimizeState.abort = null;
+          if (!response.ok && !payload.error) {
+            payload.error = "The optimizer could not read this job. Try again.";
+          }
+          optimizeShowPreview(dialog, payload);
+        });
+      })
+      .catch(function (error) {
+        if (seq !== optimizeState.seq) return;
+        if (error && error.name === "AbortError") return;
+        optimizeState.abort = null;
+        optimizeShowPreview(dialog, { error: error && error.message ? error.message : "Could not optimize this plan. Try again." });
+      });
+  }
+
+  function optimizeApplyError(dialog, message) {
+    optimizeSetPhase(dialog, "idle", "");
+    var errorEl = optimizeSetText(dialog, "[data-pipeline-optimize-error]", message);
+    if (errorEl) optimizeShow(errorEl, true);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-cancel]"), false);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-close]"), false);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-apply-btn]"), !optimizeState.token);
+  }
+
+  function optimizeRefresh(jobID) {
+    var panel = document.querySelector("[data-pipeline-panel]");
+    var cardsPanel = document.querySelector("[data-pipeline-cards-panel]");
+    var kept = filterValues();
+    var disclosures = panel ? disclosureState(panel) : null;
+    var cardDisclosures = cardsPanel ? disclosureState(cardsPanel) : null;
+    var groupCollapses = panel ? groupCollapseState(panel) : null;
+    var scrolled = scrollPosition();
+    function fallbackReload() {
+      try {
+        if (typeof window !== "undefined" && window.location && typeof window.location.reload === "function") {
+          window.location.reload();
+        } else if (typeof window !== "undefined" && window.location) {
+          window.location.href = window.location.href;
+        }
+      } catch (error) { /* the applied state is already on the server */ }
+    }
+    if (typeof fetch !== "function" || typeof DOMParser === "undefined") {
+      fallbackReload();
+      return;
+    }
+    fetch(jobURL(jobID), {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "text/html" }
+    })
+      .then(function (response) {
+        if (response.ok === false) throw new Error("reload");
+        return response.text();
+      })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var freshRevision = doc.querySelector('input[name="revision"]');
+        adopt("[data-pipeline-job-header]", doc);
+        adopt("[data-pipeline-cards-panel]", doc);
+        adopt("[data-pipeline-panel]", doc);
+        adopt("[data-pipeline-jobs]", doc);
+        syncRevision(doc, freshRevision);
+        mutated();
+        restoreGroupCollapsed(document.querySelector("[data-pipeline-panel]"), groupCollapses);
+        keepFilters(kept);
+        restoreDisclosures(document.querySelector("[data-pipeline-panel]"), disclosures);
+        restoreDisclosures(document.querySelector("[data-pipeline-cards-panel]"), cardDisclosures);
+        restoreScroll(scrolled);
+        optimizeSyncIdentity();
+        setCardsStatus(document.querySelector("[data-pipeline-cards-panel]"), "Plan optimized.", "is-saved");
+      })
+      .catch(function () {
+        fallbackReload();
+      });
+  }
+
+  function optimizeApply(form, submitter) {
+    var dialog = optimizeDialog();
+    if (!dialog || optimizeState.applying) return;
+    var tokenInput = dialog.querySelector("[data-pipeline-optimize-token]");
+    var token = optimizeState.token || (tokenInput ? tokenInput.value : "");
+    if (!token) {
+      optimizeApplyError(dialog, "Preview the plan again before applying.");
+      return;
+    }
+    if (hasUnsaved() && !confirmLeave("You have unsaved make/buy changes. Discard them?")) return;
+    var headerForm = document.querySelector("[data-pipeline-optimize-form]");
+    if (headerForm) optimizeSyncIdentity(headerForm);
+    var jobID = headerForm ? fieldValue(headerForm, "job") : fieldValue(form, "job");
+    var revision = headerForm ? fieldValue(headerForm, "revision") : fieldValue(form, "revision");
+    optimizeState.applying = true;
+    // An apply is never aborted once sent: its fetch carries no signal.
+    if (optimizeState.abort) {
+      try { optimizeState.abort.abort(); } catch (error) { /* already settled */ }
+      optimizeState.abort = null;
+    }
+    var seq = ++optimizeState.seq;
+    if (tokenInput) tokenInput.value = token;
+    optimizeSetPhase(dialog, "applying", "Applying changes…");
+    optimizeShow(dialog.querySelector("[data-pipeline-optimize-error]"), false);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-cancel]"), true);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-close]"), true);
+    optimizeSetDisabled(dialog.querySelector("[data-pipeline-optimize-apply-btn]"), true);
+    var body = new FormData(form);
+    body.set("action", "apply");
+    body.set("token", token);
+    if (jobID) body.set("job", jobID);
+    if (revision) body.set("revision", revision);
+    var action = form.getAttribute("action") || "/industry/pipelines/optimize";
+    fetch(action, {
+      method: "POST",
+      body: new URLSearchParams(body),
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    })
+      .then(function (response) {
+        return optimizeReadJSON(response).then(function (payload) {
+          if (seq !== optimizeState.seq) return;
+          optimizeState.abort = null;
+          if (response.ok === false || !payload.ok) {
+            optimizeState.applying = false;
+            optimizeApplyError(dialog, payload.error || "The changes could not be applied. Try again.");
+            return;
+          }
+          optimizeState.applying = false;
+          optimizeCloseDialog(false);
+          mutated();
+          optimizeRefresh(jobID);
+        });
+      })
+      .catch(function (error) {
+        if (seq !== optimizeState.seq) return;
+        if (error && error.name === "AbortError") return;
+        optimizeState.abort = null;
+        optimizeState.applying = false;
+        optimizeApplyError(dialog, error && error.message ? error.message : "The changes could not be applied. Try again.");
+      });
+  }
+
+  function optimizeFocusable(dialog) {
+    var nodes = dialog && dialog.querySelectorAll ? dialog.querySelectorAll("button, input, select, textarea, a[href]") : [];
+    var out = [];
+    each(nodes, function (node) {
+      if (node.disabled || node.type === "hidden" || node.hidden) return;
+      var parent = node;
+      while (parent && parent !== dialog) {
+        if (parent.hidden) return;
+        parent = parent.parentNode;
+      }
+      out.push(node);
+    });
+    return out;
+  }
+
+  document.addEventListener("click", function (event) {
+    if (!optimizeState.open) return;
+    var dialog = optimizeDialog();
+    if (!dialog) return;
+    var target = event && event.target;
+    var close = target && target.closest ? target.closest("[data-pipeline-optimize-close], [data-pipeline-optimize-cancel]") : null;
+    if (close) {
+      if (optimizeState.applying) return;
+      optimizeCloseDialog(true);
+      return;
+    }
+    if (target === dialog) {
+      if (optimizeState.applying) return;
+      optimizeCloseDialog(true);
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (!optimizeState.open) return;
+    var dialog = optimizeDialog();
+    if (!dialog) return;
+    if (event.key === "Escape" || event.key === "Esc") {
+      if (optimizeState.applying) return;
+      if (event.preventDefault) event.preventDefault();
+      optimizeCloseDialog(true);
+      return;
+    }
+    if (event.key !== "Tab") return;
+    var focusables = optimizeFocusable(dialog);
+    if (!focusables.length) return;
+    var active = document.activeElement;
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (!active || active === dialog) {
+      if (event.preventDefault) event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && active === first) {
+      if (event.preventDefault) event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      if (event.preventDefault) event.preventDefault();
+      first.focus();
+    }
+  });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form || !form.matches) return;
+    if (form.matches("[data-pipeline-optimize-form]")) {
+      event.preventDefault();
+      optimizePreview(form, event.submitter || null);
+      return;
+    }
+    if (form.matches("[data-pipeline-optimize-apply]")) {
+      event.preventDefault();
+      optimizeApply(form, event.submitter || null);
+    }
+  });
+
   function init(root) {
     hideContextMenu();
     pageHref = currentHref();
@@ -3208,6 +3646,204 @@
     }
   }
 
+  // Large Plan pages ship tooltip lists as compact JSON in
+  // <script type="application/json" data-pipeline-tip-kind="...">.
+  // Hydrating on open rebuilds the same semantic elements with DOM
+  // textContent (never innerHTML) and drops the visually-hidden plain
+  // text fallback once the list is there. Small pages keep their
+  // rendered list markup untouched.
+  function groupDigits(value) {
+    var text = String(value === null || value === undefined ? "" : value);
+    if (!/^-?\d+$/.test(text)) return text;
+    var negative = text.charAt(0) === "-";
+    if (negative) text = text.slice(1);
+    var out = "";
+    for (var i = 0; i < text.length; i++) {
+      if (i > 0 && (text.length - i) % 3 === 0) out += ",";
+      out += text.charAt(i);
+    }
+    return negative ? "-" + out : out;
+  }
+
+  function tipElement(tag, className, text) {
+    var el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  function tipSpace() {
+    if (document.createTextNode) return document.createTextNode(" ");
+    return tipElement("span", "", " ");
+  }
+
+  function tipBuildLocations(list) {
+    var ul = tipElement("ul", "pipeline-plan-stock-list");
+    if (!list || !list.length) {
+      ul.appendChild(tipElement("li", "muted", "None"));
+      return ul;
+    }
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i] || {};
+      var li = document.createElement("li");
+      li.appendChild(tipElement("span", "", item.location));
+      li.appendChild(tipSpace());
+      li.appendChild(tipElement("span", "pipeline-step-qty", groupDigits(item.quantity)));
+      ul.appendChild(li);
+    }
+    return ul;
+  }
+
+  function tipBuildInputs(items) {
+    var ul = tipElement("ul", "pipeline-step-inputs pipeline-plan-tip-inputs");
+    ul.setAttribute("aria-label", "Inputs");
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i] || {};
+      var li = document.createElement("li");
+      var img = document.createElement("img");
+      img.setAttribute("src", "https://images.evetech.net/types/" + encodeURIComponent(String(item.productID)) + "/icon?size=32");
+      img.setAttribute("width", "20");
+      img.setAttribute("height", "20");
+      img.setAttribute("alt", "");
+      img.setAttribute("loading", "lazy");
+      li.appendChild(img);
+      li.appendChild(tipElement("span", "", item.name));
+      li.appendChild(tipSpace());
+      li.appendChild(tipElement("span", "pipeline-step-qty", groupDigits(item.quantity)));
+      if (item.liveKnown) {
+        li.appendChild(tipSpace());
+        li.appendChild(tipElement("small", "", "left " + groupDigits(item.liveQuantity)));
+      }
+      li.appendChild(tipSpace());
+      var producer;
+      if (item.made) {
+        if (item.producerKey) {
+          producer = tipElement("a", "", "made in this plan");
+          producer.setAttribute("href", "#pipeline-plan-key-" + encodeURIComponent(String(item.producerKey)));
+        } else {
+          producer = tipElement("span", "", "made in this plan");
+        }
+      } else {
+        producer = tipElement("span", "pipeline-step-buy", "buy");
+      }
+      li.appendChild(producer);
+      ul.appendChild(li);
+    }
+    return ul;
+  }
+
+  function tipBuildBlockers(blockers) {
+    var ul = tipElement("ul", "pipeline-line-blockers");
+    ul.setAttribute("role", "note");
+    ul.setAttribute("aria-label", "Blockers");
+    for (var i = 0; i < blockers.length; i++) {
+      ul.appendChild(tipElement("li", "", blockers[i]));
+    }
+    return ul;
+  }
+
+  function tipPartsText(parts, separator, runs) {
+    var out = [];
+    for (var i = 0; i < (parts || []).length; i++) {
+      var part = parts[i] || {};
+      var count = Number(part.count);
+      var text = "";
+      if (count > 1) text += groupDigits(part.count) + (runs ? "*" : " × ");
+      text += groupDigits(part.quantity);
+      out.push(text);
+    }
+    return out.join(separator);
+  }
+
+  function tipBuildConsumers(consumers) {
+    var ul = tipElement("ul", "pipeline-step-inputs pipeline-plan-tip-inputs pipeline-plan-runs-consumers");
+    ul.setAttribute("aria-label", "Downstream consumers");
+    for (var i = 0; i < consumers.length; i++) {
+      var consumer = consumers[i] || {};
+      var li = document.createElement("li");
+      li.appendChild(tipElement("span", "pipeline-plan-runs-consumer-name", consumer.name));
+      li.appendChild(tipSpace());
+      li.appendChild(tipElement("span", "pipeline-step-qty", groupDigits(consumer.quantity)));
+      if (consumer.lineParts && consumer.lineParts.length) {
+        li.appendChild(tipSpace());
+        li.appendChild(tipElement("small", "pipeline-plan-runs-lines",
+          "material per line " + tipPartsText(consumer.lineParts, " + ", false)));
+      }
+      if (consumer.runParts && consumer.runParts.length) {
+        li.appendChild(tipSpace());
+        li.appendChild(tipElement("small", "pipeline-plan-runs-lines pipeline-plan-runs-consumer-runs",
+          "gross runs per line " + tipPartsText(consumer.runParts, "+", true)));
+      }
+      ul.appendChild(li);
+    }
+    return ul;
+  }
+
+  function tipBuildStock(data) {
+    var wrap = tipElement("span", "pipeline-plan-stock-breakdown");
+    wrap.appendChild(tipElement("span", "pipeline-plan-stock-heading", "Selected on-hand · " + groupDigits(data.onHand)));
+    var onHand = tipBuildLocations(data.onHandLocations);
+    onHand.setAttribute("aria-label", "Selected on-hand by location");
+    wrap.appendChild(onHand);
+    wrap.appendChild(tipElement("span", "pipeline-plan-stock-heading", "Selected incoming (unfinished ESI output) · " + groupDigits(data.incoming)));
+    var incoming = tipBuildLocations(data.incomingLocations);
+    incoming.setAttribute("aria-label", "Selected incoming by location");
+    wrap.appendChild(incoming);
+    return wrap;
+  }
+
+  function tipBuildPilots(data) {
+    var ul = tipElement("ul", "pipeline-time-pilots");
+    ul.setAttribute("aria-label", "Qualified pilots for " + String(data.label || ""));
+    var list = data.pilots || [];
+    for (var i = 0; i < list.length; i++) {
+      var pilot = list[i] || {};
+      var li = tipElement("li", "pipeline-time-pilot-row");
+      li.appendChild(tipElement("strong", "pipeline-time-pilot", pilot.name));
+      var facts = tipElement("span", "pipeline-time-facts");
+      if (pilot.duration) facts.appendChild(tipElement("span", "pipeline-time-fact", pilot.duration));
+      if (pilot.slots) facts.appendChild(tipElement("span", "pipeline-time-fact", pilot.slots));
+      li.appendChild(facts);
+      ul.appendChild(li);
+    }
+    return ul;
+  }
+
+  function tipRemoveFallback(container, kind) {
+    if (!container || !container.querySelectorAll) return;
+    var fallbacks = container.querySelectorAll("[data-pipeline-tip-fallback]");
+    for (var i = fallbacks.length - 1; i >= 0; i--) {
+      var fallback = fallbacks[i];
+      if (fallback.getAttribute("data-pipeline-tip-fallback") !== kind) continue;
+      if (fallback.parentNode) fallback.parentNode.removeChild(fallback);
+    }
+  }
+
+  function hydrateCompactTip(container) {
+    if (!container || !container.querySelectorAll) return;
+    var scripts = container.querySelectorAll("script[data-pipeline-tip-kind]");
+    for (var i = 0; i < scripts.length; i++) {
+      var script = scripts[i];
+      var kind = script.getAttribute("data-pipeline-tip-kind");
+      var data;
+      try {
+        data = JSON.parse(String(script.textContent || ""));
+      } catch (error) {
+        continue;
+      }
+      var node = null;
+      if (kind === "inputs" && Array.isArray(data)) node = tipBuildInputs(data);
+      else if (kind === "blockers" && Array.isArray(data)) node = tipBuildBlockers(data);
+      else if (kind === "consumers" && Array.isArray(data)) node = tipBuildConsumers(data);
+      else if (kind === "stock" && data && typeof data === "object") node = tipBuildStock(data);
+      else if (kind === "pilots" && data && Array.isArray(data.pilots)) node = tipBuildPilots(data);
+      if (!node || !script.parentNode) continue;
+      script.parentNode.insertBefore(node, script);
+      script.parentNode.removeChild(script);
+      tipRemoveFallback(container, kind);
+    }
+  }
+
   function fillPanel(trigger) {
     var id = trigger.getAttribute("aria-describedby");
     var source = id && document.getElementById ? document.getElementById(id) : null;
@@ -3219,6 +3855,7 @@
     openSource = source;
     moved = true;
     while (source.firstChild) panelBody.appendChild(source.firstChild);
+    hydrateCompactTip(panelBody);
     if (panelBody.querySelectorAll) {
       var forms = panelBody.querySelectorAll("form");
       for (var i = 0; i < forms.length; i++) forms[i].pipelineTipSource = id;

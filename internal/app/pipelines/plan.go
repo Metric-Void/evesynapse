@@ -482,7 +482,7 @@ func (p page) loadPlans(ctx context.Context, tx pgx.Tx, v *view) error {
 	if err != nil {
 		return err
 	}
-	pageProjection, projectErr := p.store.ProjectQueuePage(ctx, tx, userID, v.Jobs, v.supply, v.Selected.ID)
+	pageProjection, projectErr := p.projectPage(ctx, tx, userID, v)
 	if projectErr != nil {
 		logging.Errorf("pipelines: project queue: %v", projectErr)
 	} else if len(pageProjection.StepLines) != len(v.Jobs) {

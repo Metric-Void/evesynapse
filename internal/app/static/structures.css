@@ -77,6 +77,12 @@ h3.st-f-wide { margin: var(--space-1) 0 0; }
 .st-courier-row input { flex: 0 1 6.5rem; width: 6.5rem; min-width: 4.5rem; box-sizing: border-box; }
 .st-courier-row span { color: var(--muted); white-space: nowrap; }
 
+/* Account-wide Planetary Industry fees: customs and courier sit on one
+   compact line, wrapping whole units on narrow screens. */
+.st-pi-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); min-width: 0; }
+.st-pi-customs { flex: 0 1 9rem; width: 9rem; max-width: 100%; }
+.st-pi-courier { flex: 1 1 22rem; min-width: 0; }
+
 /* Exact rig slots: one compact row per slot — the label, then a
    searchable selector that shows the selected rig (or "None"). */
 .st-rig-row { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; }

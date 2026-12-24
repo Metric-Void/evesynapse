@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -54,9 +55,11 @@ var Module = module.Module{
 	},
 	Routes: func(r chi.Router, d module.Deps) {
 		p := page{Deps: d, store: pipeline.Store{Pool: d.PGPool(), ResolveSite: ResolveSite, ResolveInventionSite: ResolveInventionSite}}
+		p.reservations = module.NewViewCache[pipeline.SavedPlanPool](time.Minute, 4)
 		auth := r.With(d.RequireAuth())
 		auth.Get(pagePath, p.show)
 		auth.Post(pagePath, p.save)
+		auth.Post(pagePath+"optimize", p.optimize)
 		auth.Get(materialsPath, p.showMaterials)
 		auth.Post(materialsPath, p.saveMaterial)
 		auth.Get(gasPath, p.showGas)
@@ -145,7 +148,8 @@ func (p page) searchRecipes(w http.ResponseWriter, r *http.Request) {
 
 type page struct {
 	module.Deps
-	store pipeline.Store
+	store        pipeline.Store
+	reservations *module.ViewCache[pipeline.SavedPlanPool]
 }
 
 type view struct {
@@ -623,6 +627,13 @@ func parseTargetFields(values map[string][]string) ([]pipeline.Target, error) {
 }
 
 func (p page) show(w http.ResponseWriter, r *http.Request) {
+	// The swap already has the prefetched HTML. This authenticated request
+	// records view activity only; no plan or supply data is consumed.
+	if r.Header.Get("X-Swap-Commit") == "1" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	p.render(w, r, "", http.StatusOK)
 }
 

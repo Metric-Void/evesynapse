@@ -2,6 +2,7 @@
 // ../static/pipelines.js: hover, keyboard focus, touch tap, dismissal,
 // viewport clamping and AJAX replacements.
 "use strict";
+const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -69,6 +70,15 @@ class Node {
     child.parentNode = this;
     child.isConnected = this.isConnected;
     this.children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    child.isConnected = this.isConnected;
+    const at = this.children.indexOf(ref);
+    if (at < 0) this.children.push(child);
+    else this.children.splice(at, 0, child);
     return child;
   }
   removeChild(child) {
@@ -160,6 +170,11 @@ class Doc {
     (this._listeners[type] = this._listeners[type] || []).push({ fn, capture: !!capture });
   }
   createElement(tag) { return new Node(tag, this); }
+  createTextNode(text) {
+    const node = new Node("#TEXT", this);
+    node.textContent = String(text);
+    return node;
+  }
   querySelector(selector) { return this.documentElement.querySelector(selector); }
   querySelectorAll(selector) { return this.documentElement.querySelectorAll(selector); }
   getElementById(id) {
@@ -535,6 +550,155 @@ test("keyboard Tab enters the interactive popover and Shift+Tab returns to the t
   const back = env.dispatchOn(env.doc.activeElement, "keydown", { key: "Tab", shiftKey: true });
   assert.equal(back.defaultPrevented, true);
   assert.equal(env.doc.activeElement, editor.trigger, "Shift+Tab returns to the trigger");
+});
+
+function compactSource(env, id, kind, json, fallback) {
+  const source = new Node("span", env.doc);
+  source.setAttribute("id", id);
+  source.setAttribute("class", "pipeline-plan-tip-content");
+  source.hidden = true;
+  if (fallback) {
+    const fb = new Node("span", env.doc);
+    fb.setAttribute("class", "visually-hidden");
+    fb.setAttribute("data-pipeline-tip-fallback", kind);
+    fb.textContent = fallback;
+    source.appendChild(fb);
+  }
+  const script = new Node("script", env.doc);
+  script.setAttribute("type", "application/json");
+  script.setAttribute("data-pipeline-tip-kind", kind);
+  script.textContent = JSON.stringify(json);
+  source.appendChild(script);
+  return source;
+}
+
+function compactTrigger(env, source, id) {
+  const trigger = new Node("button", env.doc);
+  trigger.setAttribute("type", "button");
+  trigger.setAttribute("data-pipeline-plan-tip-trigger", "");
+  trigger.setAttribute("aria-describedby", id);
+  const row = new Node("tr", env.doc);
+  const cell = new Node("td", env.doc);
+  cell.appendChild(trigger);
+  cell.appendChild(source);
+  row.appendChild(cell);
+  env.doc.body.appendChild(row);
+  return trigger;
+}
+
+test("oversized Plan tooltip inputs and blockers hydrate from compact JSON as semantic DOM", function () {
+  const env = install();
+  const source = compactSource(env, "pipeline-plan-tip-compact-inputs", "inputs", [
+    { name: "Tritanium", productID: 34, quantity: 1200, liveKnown: true, liveQuantity: 40, made: false, producerKey: "" },
+    { name: "Pyerite", productID: 35, quantity: 3, liveKnown: false, liveQuantity: 0, made: true, producerKey: "intermediate:93001" }
+  ], "Inputs: Tritanium 1,200 left 40 buy; Pyerite 3 made in this plan");
+  const blockers = compactSource(env, "pipeline-plan-tip-compact-blockers", "blockers", ["Tritanium: buy 40", "Job limit reached"], "Blockers: Tritanium: buy 40; Job limit reached");
+  const trigger = compactTrigger(env, source, "pipeline-plan-tip-compact-inputs");
+  env.doc.body.appendChild(blockers);
+  env.dispatchOn(trigger, "mouseover");
+  const tip = env.panel();
+  assert.ok(tip && tip.hidden === false);
+  const list = tip.querySelector("ul.pipeline-step-inputs.pipeline-plan-tip-inputs");
+  assert.ok(list, "the inputs list is rebuilt in the panel");
+  assert.equal(list.getAttribute("aria-label"), "Inputs");
+  const rows = list.querySelectorAll("li");
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent, /Tritanium/);
+  assert.match(rows[0].textContent, /1,200/);
+  assert.match(rows[0].textContent, /left 40/);
+  assert.match(rows[0].textContent, /buy/);
+  assert.equal(rows[0].querySelector("img").getAttribute("src"), "https://images.evetech.net/types/34/icon?size=32");
+  assert.match(rows[0].querySelector(".pipeline-step-qty").textContent, /1,200/);
+  assert.match(rows[1].textContent, /made in this plan/);
+  assert.equal(rows[1].querySelector("a").getAttribute("href"), "#pipeline-plan-key-intermediate%3A93001");
+  assert.equal(tip.querySelector('[data-pipeline-tip-fallback="inputs"]'), null, "the fallback is removed once hydrated");
+  assert.equal(tip.querySelectorAll("script").length, 0, "the JSON script is replaced");
+  // Blockers shared the same source only if adjacent; open their own trigger.
+  const blockerTrigger = compactTrigger(env, blockers, "pipeline-plan-tip-compact-blockers");
+  env.dispatchOn(blockerTrigger, "mouseover");
+  const blockerList = tip.querySelector("ul.pipeline-line-blockers");
+  assert.ok(blockerList);
+  assert.equal(blockerList.getAttribute("role"), "note");
+  assert.equal(blockerList.getAttribute("aria-label"), "Blockers");
+  assert.equal(blockerList.querySelectorAll("li").length, 2);
+  assert.equal(blockerList.querySelector("li").textContent, "Tritanium: buy 40");
+});
+
+test("compact consumers keep material and run line parts", function () {
+  const env = install();
+  const source = compactSource(env, "pipeline-plan-runs-tip-compact", "consumers", [
+    {
+      name: "Rifter", quantity: 1200,
+      lineParts: [{ count: 4, quantity: 20 }, { count: 1, quantity: 5 }],
+      runParts: [{ count: 2, quantity: 3 }, { count: 1, quantity: 4 }]
+    }
+  ], "Consumers: Rifter 1,200");
+  const trigger = compactTrigger(env, source, "pipeline-plan-runs-tip-compact");
+  env.dispatchOn(trigger, "mouseover");
+  const tip = env.panel();
+  const list = tip.querySelector("ul.pipeline-plan-runs-consumers");
+  assert.ok(list);
+  assert.equal(list.getAttribute("aria-label"), "Downstream consumers");
+  const row = list.querySelector("li");
+  assert.match(row.textContent, /Rifter/);
+  assert.match(row.textContent, /1,200/);
+  assert.match(row.textContent, /material per line 4 × 20 \+ 5/);
+  assert.match(row.textContent, /gross runs per line 2\*3\+4/);
+  assert.equal(row.querySelectorAll("small").length, 2);
+  assert.equal(tip.querySelector('[data-pipeline-tip-fallback="consumers"]'), null);
+});
+
+test("compact stock and pilot tooltips hydrate headings, location lists and pilots", function () {
+  const env = install();
+  const stockSource = compactSource(env, "pipeline-plan-stock-tip-compact", "stock", {
+    onHand: 1250, incoming: 0,
+    onHandLocations: [{ location: "Home Raitaru", quantity: 1200 }, { location: "Jita 4-4", quantity: 50 }],
+    incomingLocations: []
+  }, "Stock on hand 1,250: Home Raitaru 1,200: Jita 4-4 50. Incoming 0: None");
+  const stockTrigger = compactTrigger(env, stockSource, "pipeline-plan-stock-tip-compact");
+  env.dispatchOn(stockTrigger, "mouseover");
+  const tip = env.panel();
+  const breakdown = tip.querySelector(".pipeline-plan-stock-breakdown");
+  assert.ok(breakdown);
+  const headings = breakdown.querySelectorAll(".pipeline-plan-stock-heading");
+  assert.equal(headings.length, 2);
+  assert.match(headings[0].textContent, /Selected on-hand · 1,250/);
+  assert.match(headings[1].textContent, /Selected incoming \(unfinished ESI output\) · 0/);
+  const lists = breakdown.querySelectorAll("ul.pipeline-plan-stock-list");
+  assert.equal(lists.length, 2);
+  assert.equal(lists[0].getAttribute("aria-label"), "Selected on-hand by location");
+  assert.equal(lists[0].querySelectorAll("li").length, 2);
+  assert.match(lists[0].querySelectorAll("li")[0].textContent, /Home Raitaru 1,200/);
+  assert.equal(lists[1].querySelector("li").className, "muted");
+  assert.equal(lists[1].querySelector("li").textContent, "None");
+  assert.equal(tip.querySelector('[data-pipeline-tip-fallback="stock"]'), null);
+
+  const pilotSource = compactSource(env, "pipeline-plan-time-tip-compact", "pilots", {
+    label: "Module",
+    pilots: [
+      { name: "Bo", duration: "48 m", slots: "0 slots free" },
+      { name: "Ada", duration: "1 h", slots: "2 slots free" }
+    ]
+  }, "Pilots for Module: Bo 48 m 0 slots free; Ada 1 h 2 slots free");
+  const pilotTrigger = compactTrigger(env, pilotSource, "pipeline-plan-time-tip-compact");
+  env.dispatchOn(pilotTrigger, "mouseover");
+  const pilots = tip.querySelector("ul.pipeline-time-pilots");
+  assert.ok(pilots);
+  assert.equal(pilots.getAttribute("aria-label"), "Qualified pilots for Module");
+  assert.equal(pilots.querySelectorAll("li").length, 2);
+  assert.equal(pilots.querySelectorAll("li")[0].querySelector(".pipeline-time-pilot").textContent, "Bo");
+  assert.equal(pilots.querySelectorAll("li")[1].querySelectorAll(".pipeline-time-fact").length, 2);
+});
+
+test("oversized compact tooltip markup is gated behind more than 50 Plan rows", function () {
+  const template = fs.readFileSync(path.join(__dirname, "..", "templates", "pipelines.html"), "utf8");
+  assert.ok(template.includes("{{$compact := gt (len .Lines) 50}}"), "the compact branch only runs on large Plan pages");
+  for (const kind of ["inputs", "blockers", "consumers", "stock", "pilots"]) {
+    assert.ok(template.includes('data-pipeline-tip-kind="' + kind + '"'), "compact " + kind + " data exists");
+    assert.ok(template.includes('data-pipeline-tip-fallback="' + kind + '"'), "compact " + kind + " has an accessible fallback");
+  }
+  assert.ok(template.includes('<ul class="pipeline-step-inputs pipeline-plan-tip-inputs" aria-label="Inputs">'),
+    "the normal small-page list markup stays the default");
 });
 
 test("touch tap opens the interactive popover and an inside tap does not dismiss it", function () {

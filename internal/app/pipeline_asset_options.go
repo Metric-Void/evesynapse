@@ -14,13 +14,14 @@ import (
 // an authorized stored snapshot. It never fetches ESI and reports missing
 // grants or snapshots through Ready/Notice rather than partial branches.
 func (app *Application) PipelineAssetOptions(ctx context.Context, userID int64, corporate bool, ownerID int64) (module.PipelineAssetOptions, error) {
-	items, fetchedAt, notice, ok, err := app.pipelineOwnerAssets(ctx, userID, corporate, ownerID)
+	snap, notice, ok, err := app.pipelineOwnerAssetSnapshot(ctx, userID, corporate, ownerID)
 	if err != nil {
 		return module.PipelineAssetOptions{}, err
 	}
 	if !ok {
 		return module.PipelineAssetOptions{Notice: notice}, nil
 	}
+	items, fetchedAt := snap.Items, snap.FetchedAt
 	kind := "character"
 	if corporate {
 		kind = "corporation"
@@ -52,7 +53,7 @@ func (app *Application) PipelineAssetOptions(ctx context.Context, userID int64, 
 	// Options expose all branches and their quantities; an empty non-nil
 	// tracked filter avoids building unused selected lots.
 	verify := app.pipelineSiteVerifier(ctx, userID)
-	resolved, err := pipelineResolveAssets(ownerID, corporate, items, meta, rules, map[int64]bool{}, verify, true)
+	resolved, err := pipelineResolveCachedAssets(ownerID, corporate, snap, meta, rules, map[int64]bool{}, verify, true)
 	if err != nil {
 		return module.PipelineAssetOptions{FetchedAt: fetchedAt, Notice: "Invalid asset snapshot. Waiting for sync."}, nil
 	}

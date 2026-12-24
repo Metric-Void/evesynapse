@@ -786,6 +786,124 @@ func TestBuildPurchaseViewPricesPerSiteWithMaterialSettings(t *testing.T) {
 	}
 }
 
+func TestBuildPurchaseViewPlanetaryDestinationPricesWithPIFees(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	step := pipeline.Step{
+		Key: "planet:1", TargetID: 1, ProductID: 94000, Root: true, Kind: "planetary",
+	}
+	layout := pipeline.Layout{
+		Steps: []pipeline.Step{step},
+		Edges: []pipeline.Edge{{ConsumerKey: "planet:1", ProductID: 34, Quantity: 4}},
+	}
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 34, Requested: 4, Remaining: 4,
+			Consumers: []pipeline.StepDemandQuantities{{
+				ConsumerKey: "planet:1", Requested: 4, Remaining: 4,
+			}},
+		}},
+	}
+	names := map[int64]string{94000: "Bacteria", 34: "Bacteria"}
+	settings := pipeline.MaterialSettings{
+		Default: pipeline.MaterialRule{Source: "fixed", Fixed: 100, Percent: 100, Courier: true},
+	}
+	pricing := purchaseTestPricing(settings,
+		map[int64]scienceQuote{34: {price: 150, updated: now.Add(-time.Hour)}},
+		nil, map[int64]string{34: "Bacteria"}, map[int64]float64{34: 2},
+		map[int64]courierRate{}, 123)
+	pricing.piFees = pipeline.PIFees{CustomsPct: 10, CourierISK: 500, CourierM3: 100, CourierPct: 2}
+	view := buildPurchaseViewAt(now, layout, layout, projection, names, map[int64]string{},
+		scienceView{pricing: pricing})
+	if len(view.Rows) != 1 || view.Incomplete {
+		t.Fatalf("planetary purchase = rows %+v incomplete %v total %q", view.Rows, view.Incomplete, view.Total)
+	}
+	row := view.Rows[0]
+	// Fixed 100 + P1 import tax (400 * 10% * 50% = 20) +
+	// PI courier (2 * 500/100 + 150 * 2% = 13) = 133 per unit.
+	if row.UnitPrice != "133.00 ISK" || row.TotalPrice != "532.00 ISK" ||
+		row.PriceSource != "Fixed Price + PI import tax + courier" ||
+		view.Total != "532.00 ISK" {
+		t.Fatalf("planetary row = unit %q total %q source %q view total %q issue %q",
+			row.UnitPrice, row.TotalPrice, row.PriceSource, view.Total, row.PriceIssue)
+	}
+	if len(row.Consumers) != 1 || row.Consumers[0].Destination != "Planetary industry" {
+		t.Fatalf("planetary consumers = %+v", row.Consumers)
+	}
+	if len(row.Breakdown) != 1 {
+		t.Fatalf("planetary breakdown = %+v", row.Breakdown)
+	}
+	bd := row.Breakdown[0]
+	if bd.SiteID != planetaryPricingSiteID || bd.Destination != "Planetary industry" ||
+		bd.UnitPrice != "133.00 ISK" || bd.TotalPrice != "532.00 ISK" ||
+		bd.BaseUnitPrice != "100.00 ISK" || bd.CustomsUnitPrice != "20.00 ISK" ||
+		bd.CourierUnitPrice != "13.00 ISK" || !bd.CourierIncluded ||
+		bd.Source != "Fixed Price + PI import tax + courier" ||
+		bd.QuoteTitle != "Fixed Price + PI import tax + courier · 2026-12-22 11:00 UTC" {
+		t.Fatalf("planetary breakdown = %+v", bd)
+	}
+	if !strings.Contains(row.SearchText, "Planetary industry") {
+		t.Fatalf("planetary search text = %q", row.SearchText)
+	}
+}
+
+func TestBuildPurchaseViewPlanetaryDestinationSeparatesFromUnknownSite(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	planetary := pipeline.Step{
+		Key: "planet:1", TargetID: 1, ProductID: 94000, Root: true, Kind: "planetary",
+	}
+	unknown := pipeline.Step{
+		Key: "target:2", TargetID: 2, ProductID: 588, Root: true, Kind: "blueprint",
+	}
+	layout := pipeline.Layout{
+		Steps: []pipeline.Step{planetary, unknown},
+		Edges: []pipeline.Edge{
+			{ConsumerKey: "planet:1", ProductID: 34, Quantity: 4},
+			{ConsumerKey: "target:2", ProductID: 34, Quantity: 2},
+		},
+	}
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 34, Requested: 6, Remaining: 6,
+			Consumers: []pipeline.StepDemandQuantities{
+				{ConsumerKey: "planet:1", Requested: 4, Remaining: 4},
+				{ConsumerKey: "target:2", Requested: 2, Remaining: 2},
+			},
+		}},
+	}
+	names := map[int64]string{94000: "Bacteria", 588: "Rifter", 34: "Bacteria"}
+	pricing := purchaseTestPricing(pipeline.MaterialSettings{
+		Default: pipeline.MaterialRule{Source: "fixed", Fixed: 100, Percent: 100, Courier: true},
+	}, nil, nil, map[int64]string{34: "Bacteria"}, map[int64]float64{34: 2},
+		map[int64]courierRate{}, 123)
+	pricing.piFees = pipeline.PIFees{CustomsPct: 10, CourierISK: 500, CourierM3: 100}
+	view := buildPurchaseViewAt(now, layout, layout, projection, names, map[int64]string{},
+		scienceView{pricing: pricing})
+	if !view.Incomplete || len(view.Rows) != 1 {
+		t.Fatalf("planetary/unknown purchase = incomplete %v rows %+v", view.Incomplete, view.Rows)
+	}
+	row := view.Rows[0]
+	if len(row.Consumers) != 2 ||
+		row.Consumers[0].Destination != "Planetary industry" ||
+		row.Consumers[1].Destination != "location unknown" {
+		t.Fatalf("planetary/unknown consumers = %+v", row.Consumers)
+	}
+	if len(row.Breakdown) != 2 {
+		t.Fatalf("planetary/unknown breakdown = %+v", row.Breakdown)
+	}
+	pi, missing := row.Breakdown[0], row.Breakdown[1]
+	if pi.SiteID != planetaryPricingSiteID || pi.Destination != "Planetary industry" ||
+		pi.Required != 4 || pi.UnitPrice != "130.00 ISK" ||
+		pi.CustomsUnitPrice != "20.00 ISK" || pi.Issue != "" {
+		t.Fatalf("planetary breakdown = %+v", pi)
+	}
+	if missing.SiteID != 0 || missing.Destination != "location unknown" ||
+		missing.Required != 2 || missing.UnitPrice != scienceUnavailable ||
+		missing.Issue != "missing or invalid destination courier rates" ||
+		missing.CustomsUnitPrice != "" {
+		t.Fatalf("non-PI unknown breakdown = %+v", missing)
+	}
+}
+
 func TestBuildPurchaseViewFixedPriceAndMissingCourierQuote(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	layout, projection := purchaseTestSingleSite(2, 777, "Raitaru One")

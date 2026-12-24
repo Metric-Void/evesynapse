@@ -520,6 +520,11 @@ type Application struct {
 	priorityMu    sync.Mutex
 	priorityChars map[int64]bool
 
+	// pipelineCache reuses parsed asset/job snapshots and structural asset
+	// trees across PipelineQueueSupply requests (pipeline_cache.go). It is
+	// lazy-initialised, user/owner/content scoped and memory bounded.
+	pipelineCache pipelineSnapshotCache
+
 	// Public fit page views counted since the worker last wrote
 	// them (char_fit_public_store.go).
 	fitViews fitViewCounter
@@ -1443,6 +1448,7 @@ func (app *Application) Handler(hooks ...RouteHook) http.Handler {
 		r.With(app.requireAuth).Get("/structures/rigs/search", app.handleIndustryRigSearch)
 		r.With(app.requireAuth).Get("/structures/services/options", app.handleIndustryServiceOptions)
 		r.With(app.requireAuth).Post("/structures/services", app.handleIndustryStructureServicesSave)
+		r.With(app.requireAuth).Post("/structures/pi-fees", app.handleIndustryStructurePIFeesSave)
 		r.With(app.requireAuth).Post("/structures/delete", app.handleIndustryStructureDelete)
 	})
 

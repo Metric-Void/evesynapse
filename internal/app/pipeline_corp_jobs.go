@@ -25,8 +25,8 @@ func (app *Application) pipelineCorporationJobs(ctx context.Context, userID, cor
 	if err != nil || !ok {
 		return nil, time.Time{}, false, err
 	}
-	var jobs esi.IndustryJobs
-	if err := json.Unmarshal(snap.Payload, &jobs); err != nil {
+	jobs, err := app.pipelineJobSnapshotFromPayload(userID, true, corporationID, esi.SnapCorpIndustryJobs, snap.Payload)
+	if err != nil {
 		return nil, time.Time{}, false, fmt.Errorf("decode corporation jobs: %w", err)
 	}
 	return jobs, snap.FetchedAt, true, nil
@@ -43,8 +43,11 @@ func (app *Application) pipelinePersonalJobs(ctx context.Context, userID, charac
 		return db.Character{}, nil, time.Time{}, false
 	}
 	snap, err := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: characterID, Kind: esi.SnapIndustryJobs})
-	var jobs esi.IndustryJobs
-	if err != nil || json.Unmarshal([]byte(snap.Payload), &jobs) != nil || jobs == nil {
+	if err != nil {
+		return db.Character{}, nil, time.Time{}, false
+	}
+	jobs, err := app.pipelineJobSnapshotFromPayload(userID, false, characterID, esi.SnapIndustryJobs, []byte(snap.Payload))
+	if err != nil || jobs == nil {
 		return db.Character{}, nil, time.Time{}, false
 	}
 	return ch, jobs, snap.FetchedAt, true
@@ -696,7 +699,9 @@ func pipelineUnresolvedSite(jobID int64) int64 {
 // output location unverified.
 func (app *Application) pipelineStoredAssetIndex(ctx context.Context, userID int64, corporate bool, ownerID int64) map[int64]esi.Asset {
 	var payload []byte
+	kind := esi.SnapAssets
 	if corporate {
+		kind = esi.SnapCorpAssets
 		snap, ok, err := app.accountCorpSnapshotFor(ctx, userID, ownerID, esi.SnapCorpAssets)
 		if err != nil || !ok {
 			return nil
@@ -718,11 +723,11 @@ func (app *Application) pipelineStoredAssetIndex(ctx context.Context, userID int
 		}
 		payload = []byte(snap.Payload)
 	}
-	var items []esi.Asset
-	if json.Unmarshal(payload, &items) != nil || items == nil {
+	cached, err := app.pipelineAssetSnapshotFromPayload(userID, corporate, ownerID, kind, payload)
+	if err != nil {
 		return nil
 	}
-	return pipelineAssetIndexFromItems(items)
+	return pipelineAssetIndexFromItems(cached.items)
 }
 
 func pipelineAssetIndexFromItems(items []esi.Asset) map[int64]esi.Asset {

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -41,6 +40,16 @@ type pipelineAssetOwnerKey struct {
 type pipelineRequestAssetSnapshot struct {
 	fetchedAt time.Time
 	items     []esi.Asset
+}
+
+// pipelineOwnerAssetSnapshot is one authorized owner's asset snapshot with its
+// structural containment tree (or validation error) for this request. Items
+// are always a request-owned copy; tree is immutable cached structure.
+type pipelineOwnerAssetSnapshot struct {
+	Items     []esi.Asset
+	FetchedAt time.Time
+	tree      *pipelineAssetTree
+	treeErr   error
 }
 
 // pipelineRequestAssets holds asset snapshots already read, authorized and
@@ -176,49 +185,83 @@ func (app *Application) pipelineHangarKeysFor(ctx context.Context, userID int64,
 // a user-facing notice instead of an error for missing grants, unlinked
 // characters or an absent snapshot; only storage failures are errors.
 func (app *Application) pipelineOwnerAssets(ctx context.Context, userID int64, corporate bool, ownerID int64) ([]esi.Asset, time.Time, string, bool, error) {
+	snap, notice, ok, err := app.pipelineOwnerAssetSnapshot(ctx, userID, corporate, ownerID)
+	if err != nil || !ok {
+		return nil, snap.FetchedAt, notice, false, err
+	}
+	return snap.Items, snap.FetchedAt, "", true, nil
+}
+
+// pipelineOwnerAssetSnapshot is the tree-aware form of pipelineOwnerAssets.
+// Authorization, grants and snapshot provenance are rechecked on every call;
+// only the expensive payload decode and structural containment tree are
+// reused through the content-addressed pipeline snapshot cache. Returned Items
+// are a copy owned by the caller.
+func (app *Application) pipelineOwnerAssetSnapshot(ctx context.Context, userID int64, corporate bool, ownerID int64) (pipelineOwnerAssetSnapshot, string, bool, error) {
 	if userID <= 0 || ownerID <= 0 {
-		return nil, time.Time{}, "Invalid asset owner.", false, nil
+		return pipelineOwnerAssetSnapshot{}, "Invalid asset owner.", false, nil
 	}
 	var payload []byte
 	var fetchedAt time.Time
+	kind := esi.SnapAssets
 	if corporate {
+		kind = esi.SnapCorpAssets
 		snap, ok, err := app.accountCorpSnapshotFor(ctx, userID, ownerID, esi.SnapCorpAssets)
 		if err != nil {
-			return nil, time.Time{}, "", false, err
+			return pipelineOwnerAssetSnapshot{}, "", false, err
 		}
 		if !ok {
-			return nil, time.Time{}, "Corporation asset access or a verified snapshot is unavailable. Check grants and sync.", false, nil
+			return pipelineOwnerAssetSnapshot{}, "Corporation asset access or a verified snapshot is unavailable. Check grants and sync.", false, nil
 		}
 		payload, fetchedAt = snap.Payload, snap.FetchedAt
 	} else {
 		ch, err := app.queries.GetCharacter(ctx, ownerID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, time.Time{}, "Character is not linked to this account.", false, nil
+				return pipelineOwnerAssetSnapshot{}, "Character is not linked to this account.", false, nil
 			}
-			return nil, time.Time{}, "", false, err
+			return pipelineOwnerAssetSnapshot{}, "", false, err
 		}
 		if ch.UserID != userID || (ch.LinkState != "" && ch.LinkState != "ok") || !characterHasScope(ch, "esi-assets.read_assets.v1") {
-			return nil, time.Time{}, "Relink this pilot with asset access.", false, nil
+			return pipelineOwnerAssetSnapshot{}, "Relink this pilot with asset access.", false, nil
 		}
 		state, detail, _ := app.corpKindState(ctx, ownerID, esi.SnapAssets)
 		if state == fetchStateRoleMissing || (state == fetchStateError && refusalDetail(detail)) {
-			return nil, time.Time{}, "Asset access was refused for this pilot.", false, nil
+			return pipelineOwnerAssetSnapshot{}, "Asset access was refused for this pilot.", false, nil
 		}
 		snap, err := app.queries.GetSnapshot(ctx, db.GetSnapshotParams{CharacterID: ownerID, Kind: esi.SnapAssets})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, time.Time{}, "Waiting for the first asset sync.", false, nil
+				return pipelineOwnerAssetSnapshot{}, "Waiting for the first asset sync.", false, nil
 			}
-			return nil, time.Time{}, "", false, err
+			return pipelineOwnerAssetSnapshot{}, "", false, err
 		}
 		payload, fetchedAt = []byte(snap.Payload), snap.FetchedAt
 	}
-	items := []esi.Asset{}
-	if len(payload) == 0 || json.Unmarshal(payload, &items) != nil || items == nil {
-		return nil, fetchedAt, "Invalid asset snapshot. Waiting for sync.", false, nil
+	cached, err := app.pipelineAssetSnapshotFromPayload(userID, corporate, ownerID, kind, payload)
+	if err != nil {
+		return pipelineOwnerAssetSnapshot{FetchedAt: fetchedAt}, "Invalid asset snapshot. Waiting for sync.", false, nil
 	}
-	return items, fetchedAt, "", true, nil
+	return pipelineOwnerAssetSnapshot{
+		Items:     clonePipelineAssets(cached.items),
+		FetchedAt: fetchedAt,
+		tree:      cached.tree,
+		treeErr:   cached.treeErr,
+	}, "", true, nil
+}
+
+// pipelineResolveCachedAssets applies the current request's selection rules to
+// a snapshot whose structural tree may have been cached. The validation error
+// from tree construction is surfaced here, after classification, matching the
+// uncached resolution order.
+func pipelineResolveCachedAssets(ownerID int64, corporate bool, snap pipelineOwnerAssetSnapshot, meta map[int64]pipelineAssetTypeInfo, rules pipelineAssetRules, tracked map[int64]bool, verify pipelineSiteVerifier, strict bool) (pipelineAssetResolution, error) {
+	if ownerID <= 0 {
+		return pipelineAssetResolution{}, fmt.Errorf("invalid asset owner")
+	}
+	if snap.treeErr != nil {
+		return pipelineAssetResolution{}, snap.treeErr
+	}
+	return pipelineResolveAssetTree(ownerID, corporate, snap.tree, meta, rules, tracked, verify, strict)
 }
 
 // pipelineSelectedStock rechecks ownership, scope and corporation provenance
@@ -294,7 +337,8 @@ func (app *Application) pipelineSelectedStockWithAssets(ctx context.Context, use
 	})
 	verify := app.pipelineSiteVerifier(ctx, userID)
 	for _, src := range owners {
-		items, fetchedAt, _, ok, err := app.pipelineOwnerAssets(ctx, userID, src.kind == "corporation", src.id)
+		corporate := src.kind == "corporation"
+		snap, _, ok, err := app.pipelineOwnerAssetSnapshot(ctx, userID, corporate, src.id)
 		if err != nil {
 			return pipelineStockSnapshot{}, err
 		}
@@ -303,7 +347,8 @@ func (app *Application) pipelineSelectedStockWithAssets(ctx context.Context, use
 			out.Notes = append(out.Notes, fmt.Sprintf("%s %d asset access or snapshot unavailable", src.kind, src.id))
 			continue
 		}
-		requestAssets.remember(userID, src.kind == "corporation", src.id, fetchedAt, items)
+		items, fetchedAt := snap.Items, snap.FetchedAt
+		requestAssets.remember(userID, corporate, src.id, fetchedAt, items)
 		meta, err := app.pipelineAssetMeta(ctx, items)
 		if err != nil {
 			out.Complete = false
@@ -311,13 +356,12 @@ func (app *Application) pipelineSelectedStockWithAssets(ctx context.Context, use
 			continue
 		}
 		rules := pipelineAssetRules{Hangars: hangars[src], Overrides: overrides[src]}
-		resolved, err := pipelineResolveAssets(src.id, src.kind == "corporation", items, meta, rules, tracked, verify, true)
+		resolved, err := pipelineResolveCachedAssets(src.id, corporate, snap, meta, rules, tracked, verify, true)
 		if err != nil {
 			out.Complete = false
 			out.Notes = append(out.Notes, fmt.Sprintf("%s %d asset snapshot invalid", src.kind, src.id))
 			continue
 		}
-		corporate := src.kind == "corporation"
 		for key := range hangars[src] {
 			out.AssetTimes[pipelineAssetTimeKey{
 				OwnerID: src.id, Corporate: corporate, LocationID: key.LocationID, Division: key.Division,

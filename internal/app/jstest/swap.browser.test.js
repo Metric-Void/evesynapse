@@ -403,6 +403,104 @@ test("hovering a link prefetches with zero side effects; opening it counts once"
   assert.equal(env.win.fetched.length, 2);
 });
 
+test("opening a link while its prefetch is still in flight reuses that render", async function () {
+  const env = makeEnv();
+  const originalFetch = env.win.fetch;
+  let releasePrefetch = null;
+  env.win.fetch = function (url, init) {
+    if (init && init.headers && init.headers["X-Swap-Prefetch"] === "1") {
+      env.win.fetched.push(url);
+      env.win.fetchInits.push(init || {});
+      return new Promise(function (resolve) {
+        releasePrefetch = function () {
+          resolve({
+            ok: true,
+            redirected: false,
+            url: url,
+            text: function () { return Promise.resolve(FIT_HTML); }
+          });
+        };
+      });
+    }
+    return originalFetch(url, init);
+  };
+  loadSwap(env);
+  const a = anchor("/industry/pipelines/?job=1");
+  const hover = function () {
+    env.listeners.mouseover.forEach(function (fn) {
+      fn({ target: { closest: function () { return a; } } });
+    });
+  };
+  hover();
+  assert.equal(env.win.fetched.length, 1, "hover starts one prefetch");
+  assert.equal(env.win.fetchInits[0].headers["X-Swap-Prefetch"], "1");
+  // Another hover or a focus while the first render is still running
+  // must not ask for a duplicate render.
+  hover();
+  env.listeners.focusin.forEach(function (fn) {
+    fn({ target: { closest: function () { return a; } } });
+  });
+  assert.equal(env.win.fetched.length, 1);
+  // Clicking the link before the prefetch settles joins that render
+  // instead of sending a second request.
+  clickOn(env, "/industry/pipelines/?job=1");
+  await flush();
+  assert.equal(env.win.fetched.length, 1, "the click does not render the heavy page twice");
+  assert.equal(typeof releasePrefetch, "function");
+  releasePrefetch();
+  await waitFor(function () { return env.mainEl.innerHTML.includes("MARKET"); }, "swap paint");
+  await waitFor(function () { return env.win.fetched.length === 2; }, "view commit");
+  assert.equal(env.win.fetched[1], "https://app.test/industry/pipelines/?job=1");
+  assert.equal(env.win.fetchInits[1].headers["X-Swap-Prefetch"], undefined);
+  assert.equal(env.win.fetchInits[1].headers["X-Swap-Commit"], "1");
+  assert.deepEqual(env.pushes, ["https://app.test/industry/pipelines/?job=1"]);
+});
+
+test("a prefetch in flight when content mutates cannot repopulate the stale cache", async function () {
+  const env = makeEnv();
+  const originalFetch = env.win.fetch;
+  let releasePrefetch = null;
+  env.win.fetch = function (url, init) {
+    if (init && init.headers && init.headers["X-Swap-Prefetch"] === "1") {
+      env.win.fetched.push(url);
+      env.win.fetchInits.push(init || {});
+      return new Promise(function (resolve) {
+        releasePrefetch = function () {
+          resolve({
+            ok: true,
+            redirected: false,
+            url: url,
+            text: function () { return Promise.resolve(FIT_HTML); }
+          });
+        };
+      });
+    }
+    return originalFetch(url, init);
+  };
+  loadSwap(env);
+  const a = anchor("/market/");
+  env.listeners.mouseover.forEach(function (fn) {
+    fn({ target: { closest: function () { return a; } } });
+  });
+  assert.equal(env.win.fetched.length, 1);
+  // An optimizer apply or any other AJAX save mutates server state
+  // while the hover render is still running.
+  (env.listeners["evesynapse:content-mutated"] || []).forEach(function (fn) {
+    fn({ type: "evesynapse:content-mutated" });
+  });
+  releasePrefetch();
+  await flush();
+  assert.equal(env.win.fetched.length, 1, "the stale prefetch does not commit a view");
+  assert.equal(env.mainEl.innerHTML, "HOME", "the stale render is never painted");
+  // Opening the link now fetches the post-change page instead of
+  // painting the prefetched pre-change copy from the cache.
+  clickOn(env, "/market/");
+  await waitFor(function () { return env.win.fetched.length === 2; }, "fresh navigation after mutation");
+  await waitFor(function () { return env.mainEl.innerHTML.includes("MARKET"); }, "swap paint");
+  assert.equal(env.win.fetchInits[1].headers["X-Swap-Prefetch"], undefined);
+  assert.equal(env.pushes.length, 1);
+});
+
 test("a swap closes the open nav drawer", async function () {
   const env = makeEnv({ drawer: true });
   loadSwap(env);

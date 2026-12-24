@@ -81,10 +81,49 @@
     {{end}}
     <p class="field-hint">Refinery rig scaling is 1.0x in Lowsec and 1.1x in Nullsec and wormholes; Reactions skill further reduces reaction time by 4% per level.</p>
   </section>
+
+  {{template "st-pi-fees" $v}}
 </div>
 
 {{if $v.SignedIn}}{{template "st-facility-dialog" $v}}{{end}}
 </div>
+{{end}}
+
+{{/* Account-wide Planetary Industry fees for Pipelines. Kept outside the
+     facility dialog: these are not tied to any saved structure. */}}
+{{define "st-pi-fees"}}
+<section class="l-panel st-list st-pi" aria-labelledby="st-pi-h">
+  <div class="st-head">
+    <h2 id="st-pi-h">Planetary Industry <small>Account-wide Pipelines fees</small></h2>
+  </div>
+  {{if .SignedIn}}
+  <form method="post" action="/industry/structures/pi-fees" class="st-form st-pi-form">
+    <div class="st-f-wide st-pi-controls">
+      <div class="st-f st-f-num st-pi-customs">
+        <label for="st-pi-customs"><small>POCO customs tax %</small></label>
+        <input id="st-pi-customs" type="number" name="customs_pct" inputmode="decimal" min="0" max="100" step="any" value="{{.PIFees.CustomsPct}}" aria-describedby="st-pi-hint">
+      </div>
+      <div class="st-courier st-pi-courier">
+        <span class="st-courier-head" id="st-pi-courier-h">Courier fee</span>
+        <div class="st-courier-row" role="group" aria-labelledby="st-pi-courier-h">
+          <input id="st-pi-courier-isk" type="number" name="courier_isk" inputmode="decimal" min="0" step="any" value="{{.PIFees.CourierISK}}" aria-label="Courier fee in ISK" aria-describedby="st-pi-hint">
+          <span>ISK per</span>
+          <input id="st-pi-courier-m3" type="number" name="courier_m3" inputmode="decimal" min="0.000001" step="any" value="{{.PIFees.CourierM3}}" aria-label="Courier fee volume in cubic metres" aria-describedby="st-pi-hint">
+          <span>m³ +</span>
+          <input id="st-pi-courier-pct" type="number" name="courier_pct" inputmode="decimal" min="0" step="any" value="{{.PIFees.CourierPct}}" aria-label="Courier fee percent of Jita sell" aria-describedby="st-pi-hint">
+          <span>% Jita sell</span>
+        </div>
+      </div>
+    </div>
+    <p id="st-pi-hint" class="field-hint st-f-wide">Applies to Pipelines. POCO customs tax is charged on CCP taxable values: 50% of this rate on imports of purchased inputs, and the full rate on exports of final products or items going to non-PI. Connected PI steps are assumed to run on the same planet. Courier applies to bought PI inputs when the material courier rule is enabled. Zero fees are allowed.</p>
+    <div class="st-f-wide st-form-act">
+      <button class="btn" type="submit">Save PI fees</button>
+    </div>
+  </form>
+  {{else}}
+  <p class="field-hint">Sign in to set account-wide Planetary Industry fees for Pipelines.</p>
+  {{end}}
+</section>
 {{end}}
 
 {{/* One reusable facility dialog: Add New, Edit, Map and ?structure_id=

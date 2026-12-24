@@ -15,6 +15,7 @@ import (
 	db "evesynapse/internal/db/sqlc"
 	"evesynapse/internal/industryrules"
 	"evesynapse/internal/logging"
+	"evesynapse/internal/pipeline"
 	"evesynapse/internal/reactionplan"
 	"github.com/jackc/pgx/v5"
 )
@@ -46,6 +47,7 @@ type industryStructuresView struct {
 	Hulls             []industryStructChoice
 	MERigs            []industryStructChoice
 	TERigs            []industryStructChoice
+	PIFees            pipeline.PIFees
 	Full              bool
 }
 
@@ -130,10 +132,25 @@ func (app *Application) handleIndustryStructures(w http.ResponseWriter, r *http.
 func (app *Application) buildIndustryStructuresView(ctx context.Context, userID int64, q url.Values) *industryStructuresView {
 	v := &industryStructuresView{
 		SignedIn: userID != 0,
+		PIFees:   pipeline.PIFees{CourierM3: 1},
 		Form: industryStructForm{
 			Title: "Add a structure", Tax: "0", CourierISK: "0", CourierM3: "1", CourierPct: "0",
 			EligibleForAuto: true, RigFitMode: "exact", ExactFit: true,
 		},
+	}
+	if userID != 0 {
+		tx, err := app.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		if err != nil {
+			logging.Errorf("industry structures: begin PI fees read for user %d: %v", userID, err)
+		} else {
+			fees, ferr := pipeline.LoadPIFees(ctx, tx, userID)
+			_ = tx.Rollback(ctx)
+			if ferr != nil {
+				logging.Errorf("industry structures: load PI fees for user %d: %v", userID, ferr)
+			} else {
+				v.PIFees = fees
+			}
+		}
 	}
 	formHull, formME, formTE := industryfac.RaitaruTypeID, reactionplan.RigT2, reactionplan.RigT2
 	editID, _ := strconv.ParseInt(q.Get("edit"), 10, 64)
@@ -628,6 +645,58 @@ func (app *Application) handleIndustryStructureServicesSave(w http.ResponseWrite
 		return
 	}
 	back("Saved service assumptions; they are not verified online services.")
+}
+
+// handleIndustryStructurePIFeesSave stores the account-wide Planetary Industry
+// customs and courier assumptions shown under My structures. They are shared
+// by Pipelines and are not tied to any saved structure or location.
+func (app *Application) handleIndustryStructurePIFeesSave(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := app.userID(ctx)
+	back := app.flashBack(w, r, industryStructuresPath)
+	if userID <= 0 || r.ParseForm() != nil {
+		back("That form didn't come through. Try again.")
+		return
+	}
+	f := r.PostForm
+	value := func(name string, def float64) (float64, bool) {
+		raw := strings.TrimSpace(f.Get(name))
+		if raw == "" {
+			return def, true
+		}
+		v, err := strconv.ParseFloat(raw, 64)
+		return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0)
+	}
+	customsPct, okCustoms := value("customs_pct", 0)
+	if !okCustoms || customsPct < 0 || customsPct > 100 {
+		back("PI customs tax is a percent from 0 to 100.")
+		return
+	}
+	courierISK, okISK := value("courier_isk", 0)
+	courierM3, okM3 := value("courier_m3", 1)
+	courierPct, okPct := value("courier_pct", 0)
+	if !okISK || courierISK < 0 || !okM3 || courierM3 <= 0 || !okPct || courierPct < 0 {
+		back("Courier ISK and percentage must be non-negative, and volume must be greater than zero.")
+		return
+	}
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		back("Couldn't save PI fees right now.")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	fees := pipeline.PIFees{CustomsPct: customsPct, CourierISK: courierISK, CourierM3: courierM3, CourierPct: courierPct}
+	if err := pipeline.SavePIFees(ctx, tx, userID, fees); err != nil {
+		logging.Errorf("industry structures: save PI fees for user %d: %v", userID, err)
+		back("Couldn't save PI fees right now.")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		logging.Errorf("industry structures: commit PI fees for user %d: %v", userID, err)
+		back("Couldn't save PI fees right now.")
+		return
+	}
+	back("Saved PI fees.")
 }
 
 func parseStructureRigSlots(values []string) ([]industryfac.FittedRig, error) {

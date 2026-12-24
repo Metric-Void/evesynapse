@@ -75,6 +75,48 @@ func TestBreakdownPricingUsesDeliveredExternalCostAndKeepsMadeMarketPrice(t *tes
 	}
 }
 
+func TestBreakdownPricingUsesPlanetaryDestinationAndPIFees(t *testing.T) {
+	pricing := breakdownPricingTestEngine()
+	pricing.settings.Overrides[300] = pipeline.MaterialRule{Source: "fixed", Fixed: 100, Percent: 100, Courier: true}
+	pricing.piFees = pipeline.PIFees{CustomsPct: 10, CourierISK: 500, CourierM3: 100}
+	pricing.names[300] = "Bacteria"
+	pricing.volumes[300] = 2
+	steps := []stepView{
+		{
+			Step: pipeline.Step{Key: "planet:1", ProductID: 94000, Root: true, Kind: "planetary"},
+			Inputs: []inputView{{
+				Name: "Bacteria", ProductID: 300, Quantity: 5, DestinationID: 0, ProducerIndex: -1,
+			}},
+		},
+		{
+			Step: pipeline.Step{Key: "target:2", ProductID: 100, Root: true, Kind: "blueprint"},
+			Inputs: []inputView{{
+				Name: "Bacteria", ProductID: 300, Quantity: 2, DestinationID: 0, ProducerIndex: -1,
+			}},
+		},
+	}
+	applyBreakdownMarketFacts(steps, map[int64]breakdownMarketFact{
+		300: {price: 10, priceKnown: true, volume: 2, volumeKnown: true},
+	})
+	if gas := applyBreakdownPricing(&view{Science: scienceView{pricing: pricing}}, steps); len(gas) != 0 {
+		t.Fatalf("planetary materials produced gas batches: %+v", gas)
+	}
+	// Fixed 100 + P1 import tax 20 + PI courier (2 * 500/100 = 10) = 130.
+	pi := steps[0].Inputs[0]
+	if pi.Price != "130.00 ISK" || pi.Value != "650.00 ISK" ||
+		pi.PriceSource != "Fixed Price + PI import tax + courier" ||
+		!strings.Contains(pi.PriceTitle, "delivered to Planetary industry") ||
+		!strings.Contains(pi.PriceTitle, "Fixed Price + PI import tax + courier") {
+		t.Fatalf("planetary breakdown input = %+v", pi)
+	}
+	unknown := steps[1].Inputs[0]
+	if unknown.Price != "Unavailable" || unknown.Value != "Unavailable" ||
+		!strings.Contains(unknown.PriceTitle, "missing or invalid destination courier rates") ||
+		!strings.Contains(unknown.PriceTitle, "delivered to Unspecified site") {
+		t.Fatalf("non-PI unknown breakdown input = %+v", unknown)
+	}
+}
+
 func TestBreakdownPricingMarksMissingQuoteUnavailable(t *testing.T) {
 	pricing := breakdownPricingTestEngine()
 	pricing.names[999] = "Missing"

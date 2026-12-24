@@ -307,6 +307,7 @@
   // it. Small and short-lived: at most 24 entries, 60 seconds each.
   var pageCache = {};
   var pageCacheOrder = [];
+  var cacheEpoch = 0; // bumped on content-mutated; older prefetches must not repopulate it
   function cacheGet(url) {
     var hit = pageCache[url];
     if (!hit) return null;
@@ -335,9 +336,19 @@
   document.addEventListener("evesynapse:content-mutated", function () {
     pageCache = {};
     pageCacheOrder = [];
+    cacheEpoch++;
+    // A prefetch still in flight fetched the pre-mutation page. Drop
+    // it so a later open starts a fresh render instead of adopting it.
+    inflight = {};
   });
 
-  var inflight = {}; // url -> true while a prefetch is running
+  // url -> Promise while a prefetch is running. A navigation that
+  // starts before the prefetch settles joins this render instead of
+  // asking the server to render the same page a second time; heavy
+  // pages (Pipelines) otherwise pay for a hover render and a click
+  // render at once.
+  var inflight = {};
+  var navPending = {}; // url -> true while a real navigation fetch runs
   var navController = null; // AbortController for the live navigation
   var navSeq = 0; // bumped per navigation; stale swaps stop quietly
 
@@ -1118,16 +1129,40 @@
       performSwap(url, hit, opts.push === false ? opts.scroll : landScroll, isCurrent, opts.anchor);
       return;
     }
+    var pending = inflight[url];
     var controller = null;
-    if (window.AbortController) {
+    if (!pending && window.AbortController) {
       controller = new AbortController();
       navController = controller;
     }
-    fetchPage(url, controller ? controller.signal : null).then(function (page) {
-      if (controller && navController !== controller) return; // superseded
-      if (page.reason) {
+    var navEpoch = cacheEpoch;
+    var request;
+    if (pending) {
+      request = pending;
+    } else {
+      navPending[url] = true;
+      request = fetchPage(url, controller ? controller.signal : null);
+    }
+    request.then(function (page) {
+      delete navPending[url];
+      if (pending) {
+        if (!isCurrent()) return; // superseded while waiting on the prefetch
+      } else if (controller && navController !== controller) {
+        return; // superseded
+      }
+      if (!page || page.reason) {
         fullNav(url);
         return;
+      }
+      if (navEpoch !== cacheEpoch) {
+        fullNav(url);
+        return;
+      }
+      if (pending && page.prefetched !== false) {
+        // The shared render was sent as a prefetch, so the server has
+        // not counted this view yet. Opening the link counts it once.
+        page.prefetched = false;
+        commitView(url);
       }
       cachePut(url, page);
       if (opts.push !== false) {
@@ -1139,24 +1174,32 @@
       }
       performSwap(url, page, opts.push === false ? opts.scroll : landScroll, isCurrent, opts.anchor);
     }).catch(function (err) {
+      delete navPending[url];
+      if (pending && !isCurrent()) return;
       if (err && err.name === "AbortError") return;
       fullNav(url);
     });
   }
 
   function prefetch(url) {
-    if (cacheGet(url) || inflight[url]) return;
+    if (cacheGet(url) || inflight[url] || navPending[url]) return;
     if (isSlowConnection(window.navigator && window.navigator.connection)) return;
-    inflight[url] = true;
-    fetchPage(url, null, true).then(function (page) {
-      delete inflight[url];
+    var epoch = cacheEpoch;
+    var job = fetchPage(url, null, true).then(function (page) {
+      if (inflight[url] === job) delete inflight[url];
       if (page && !page.reason) {
+        if (epoch !== cacheEpoch) return { reason: "stale" };
         page.prefetched = true;
         cachePut(url, page);
       }
-    }).catch(function () {
-      delete inflight[url];
+      return page;
+    }, function (err) {
+      if (inflight[url] === job) delete inflight[url];
+      throw err;
     });
+    inflight[url] = job;
+    // A prefetch nobody opens must not surface as an unhandled rejection.
+    job.catch(function () {});
   }
 
   function describeAnchor(a, ev) {

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"evesynapse/internal/pipeline"
+	"evesynapse/internal/piplan"
 )
 
 // A pricing snapshot belongs to one selected job and the transaction that
@@ -18,6 +19,7 @@ type materialPricing struct {
 	names       map[int64]string
 	volumes     map[int64]float64
 	rates       map[int64]courierRate
+	piFees      pipeline.PIFees
 	inventionID int64
 	// estimated holds fresh The Forge Mark quotes, loaded only when a selected
 	// material rule uses the estimated source.
@@ -26,10 +28,22 @@ type materialPricing struct {
 
 type courierRate struct{ isk, m3, percent float64 }
 
+// This key only exists inside pricing. Zero still means an unknown
+// destination, not a planet. Never assign this key to a facility or lot.
+const planetaryPricingSiteID int64 = -1
+
+func materialPricingDestination(siteID int64, consumer pipeline.Step, science bool) int64 {
+	if !science && consumer.Kind == "planetary" {
+		return planetaryPricingSiteID
+	}
+	return siteID
+}
+
 type materialBatch struct {
 	TypeID, Quantity      int64
 	Unit, Total           float64
 	BaseUnit, CourierUnit float64
+	CustomsUnit           float64
 	CourierIncluded       bool
 	Source, Issue         string
 	Updated               time.Time
@@ -40,7 +54,12 @@ func loadMaterialPricing(ctx context.Context, tx pgx.Tx, store pipeline.Store, u
 	if err != nil {
 		return nil, err
 	}
-	p := &materialPricing{settings: settings, inventionID: inventionID}
+	// POCO tax is independent of the material's optional courier rule.
+	piFees, err := pipeline.LoadPIFees(ctx, tx, userID)
+	if err != nil {
+		return nil, err
+	}
+	p := &materialPricing{settings: settings, inventionID: inventionID, piFees: piFees}
 	needRates := settings.Default.Courier
 	for _, rule := range settings.Overrides {
 		needRates = needRates || rule.Courier
@@ -180,10 +199,23 @@ func (p *materialPricing) unit(typeID, siteID int64) materialBatch {
 	if rule.Percent != 100 {
 		b.Source += fmt.Sprintf(" × %g%%", rule.Percent)
 	}
+	if siteID == planetaryPricingSiteID && p.piFees.CustomsPct != 0 {
+		commodity, known := piplan.AllCommodities[p.names[typeID]]
+		if !known {
+			b.Issue = "missing PI import taxable value"
+			return b
+		}
+		b.CustomsUnit = commodity.TaxValue * (p.piFees.CustomsPct / 100) * 0.5
+		b.Unit += b.CustomsUnit
+		b.Source += " + PI import tax"
+	}
 	if rule.Courier {
 		b.CourierIncluded = true
 		b.Source += " + courier"
 		r, ok := p.rates[siteID]
+		if siteID == planetaryPricingSiteID {
+			r, ok = courierRate{p.piFees.CourierISK, p.piFees.CourierM3, p.piFees.CourierPct}, true
+		}
 		if !ok || !profitFinite(r.isk) || !profitFinite(r.percent) || r.isk < 0 || r.percent < 0 ||
 			(r.isk != 0 && (!profitFinite(r.m3) || r.m3 <= 0)) {
 			b.Issue = "missing or invalid destination courier rates"

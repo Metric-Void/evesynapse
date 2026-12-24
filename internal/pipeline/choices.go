@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -84,243 +83,11 @@ func buildJobLayout(ctx context.Context, tx pgx.Tx, userID, jobID int64, resolve
 	return layout, nil
 }
 
+// loadJobPlanSpec loads one owned job's plan specification inside the caller's
+// snapshot. ProjectQueuePage uses the batched queue loader for the whole
+// queue; this wrapper preserves the single-job entry point for other callers.
 func loadJobPlanSpec(ctx context.Context, tx pgx.Tx, userID, jobID int64, mode string, resolveSiteFn func(ctx context.Context, tx pgx.Tx, userID int64, route Route, explicitID, copiedID int64) (Site, error)) (jobPlanSpec, error) {
-	if userID <= 0 || jobID <= 0 {
-		return jobPlanSpec{}, ErrNotFound
-	}
-	rows, err := tx.Query(ctx, `SELECT t.id,t.product_type_id,t.recipe_kind,t.recipe_id,t.runs_per_line,t.line_count,t.remainder_runs,
-		t.material_efficiency_override,t.time_efficiency_override,t.facility_override,t.decryptor_override,t.origin_override,t.science_mode
-		FROM pipeline_targets t JOIN pipeline_jobs j ON j.id=t.job_id
-		WHERE j.id=$1 AND j.user_id=$2 ORDER BY t.position,t.id`, jobID, userID)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	var targets []jobTarget
-	for rows.Next() {
-		var target jobTarget
-		if err := rows.Scan(&target.ID, &target.ProductID, &target.RecipeKind, &target.RecipeID,
-			&target.RunsPerLine, &target.Lines, &target.RemainderRuns, &target.MaterialEfficiency, &target.TimeEfficiency,
-			&target.FacilityID, &target.DecryptorOverride, &target.OriginID, &target.ScienceMode); err != nil {
-			rows.Close()
-			return jobPlanSpec{}, err
-		}
-		if target.ID <= 0 {
-			rows.Close()
-			return jobPlanSpec{}, fmt.Errorf("invalid target identity")
-		}
-		targets = append(targets, target)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	if len(targets) == 0 {
-		return jobPlanSpec{}, ErrNotFound
-	}
-
-	var rawDefaults []byte
-	if err := tx.QueryRow(ctx, `SELECT copied_defaults FROM pipeline_jobs WHERE id=$1 AND user_id=$2`, jobID, userID).Scan(&rawDefaults); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return jobPlanSpec{}, ErrNotFound
-		}
-		return jobPlanSpec{}, err
-	}
-	snapshot, err := parseCopiedDefaults(rawDefaults)
-	if err != nil {
-		return jobPlanSpec{}, fmt.Errorf("invalid copied blueprint defaults: %w", err)
-	}
-	defaultResolver, err := newBlueprintDefaultResolver(ctx, tx, userID, snapshot)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	// Reaction routes and scrap yield are account-global for every job,
-	// including legacy jobs with historical reaction keys in copied_defaults.
-	// Read them in the caller's transaction so the layout sees one snapshot.
-	reactions, err := loadReactionSettings(ctx, tx, userID)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-
-	choices := map[int64]routeChoice{}
-	rows, err = tx.Query(ctx, `SELECT c.product_type_id,c.recipe_kind,c.recipe_id,c.make_product FROM pipeline_recipe_choices c
-		JOIN pipeline_jobs j ON j.id=c.job_id WHERE j.id=$1 AND j.user_id=$2 ORDER BY c.product_type_id`, jobID, userID)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	for rows.Next() {
-		var productID int64
-		var choice routeChoice
-		if err := rows.Scan(&productID, &choice.route.Kind, &choice.route.RecipeID, &choice.makeProduct); err != nil {
-			rows.Close()
-			return jobPlanSpec{}, err
-		}
-		choice.route.ProductID = productID
-		choices[productID] = choice
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-
-	overrideList, err := ReadOverrides(ctx, tx, userID, jobID)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	overrides := make(map[overrideKey]Override, len(overrideList))
-	for _, override := range overrideList {
-		overrides[overrideKey{TargetID: override.TargetID, ProductID: override.ProductID}] = override
-	}
-
-	discovery, err := discoverJobRoutesWithResolver(ctx, tx, defaultResolver, choices, targets, reactions)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	var prefetchRoutes []Route
-	seenPrefetchProduct := map[int64]bool{}
-	addPrefetchRoute := func(route Route) {
-		if route.Kind != "blueprint" && route.Kind != "reaction" {
-			return
-		}
-		siteRoute := planRouteSiteRoute(route, discovery.unrefined[route])
-		if siteRoute.ProductID <= 0 || seenPrefetchProduct[siteRoute.ProductID] {
-			return
-		}
-		seenPrefetchProduct[siteRoute.ProductID] = true
-		prefetchRoutes = append(prefetchRoutes, siteRoute)
-	}
-	for _, route := range discovery.targetRoutes {
-		addPrefetchRoute(route)
-	}
-	for _, selection := range discovery.intermediate {
-		addPrefetchRoute(selection.route)
-	}
-	sort.Slice(prefetchRoutes, func(i, j int) bool {
-		if prefetchRoutes[i].ProductID != prefetchRoutes[j].ProductID {
-			return prefetchRoutes[i].ProductID < prefetchRoutes[j].ProductID
-		}
-		return prefetchRoutes[i].Kind < prefetchRoutes[j].Kind
-	})
-	if resolveSiteFn != nil {
-		if err := prefetchRouteProducts(ctx, tx, userID, prefetchRoutes); err != nil {
-			return jobPlanSpec{}, err
-		}
-	}
-	originIDs := make([]int64, 0)
-	originSeen := map[int64]bool{}
-	for route := range discovery.details {
-		if route.Kind == "blueprint" && !originSeen[route.RecipeID] {
-			originSeen[route.RecipeID] = true
-			originIDs = append(originIDs, route.RecipeID)
-		}
-	}
-	sort.Slice(originIDs, func(i, j int) bool { return originIDs[i] < originIDs[j] })
-	originRecords, err := loadPublishedInventionOrigins(ctx, tx, originIDs)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	origins := make(map[int64][]InventionOrigin, len(originRecords))
-	for blueprintID, records := range originRecords {
-		list := make([]InventionOrigin, 0, len(records))
-		for _, record := range records {
-			list = append(list, record.InventionOrigin)
-		}
-		origins[blueprintID] = list
-	}
-
-	siteCache := map[struct {
-		route            Route
-		explicit, copied int64
-	}]Site{}
-	lookupSite := func(route Route, explicitID, copiedID int64) (Site, error) {
-		key := struct {
-			route            Route
-			explicit, copied int64
-		}{route, explicitID, copiedID}
-		if site, ok := siteCache[key]; ok {
-			return site, nil
-		}
-		var site Site
-		var err error
-		if resolveSiteFn != nil {
-			site, err = resolveSiteFn(ctx, tx, userID, route, explicitID, copiedID)
-		} else {
-			site = Site{Material: 1, Time: 1, Cost: 1}
-		}
-		if err != nil {
-			return Site{}, err
-		}
-		siteCache[key] = site
-		return site, nil
-	}
-
-	decryptorIDs := make([]int64, 0)
-	for _, target := range targets {
-		if target.DecryptorOverride != nil && *target.DecryptorOverride > 0 {
-			decryptorIDs = append(decryptorIDs, *target.DecryptorOverride)
-		}
-	}
-	for _, d := range snapshot.Blueprints {
-		if d.DecryptorTypeID != nil && *d.DecryptorTypeID > 0 {
-			decryptorIDs = append(decryptorIDs, *d.DecryptorTypeID)
-		}
-	}
-	for _, rule := range snapshot.Rules {
-		if rule.Default.DecryptorTypeID != nil && *rule.Default.DecryptorTypeID > 0 {
-			decryptorIDs = append(decryptorIDs, *rule.Default.DecryptorTypeID)
-		}
-	}
-	for _, override := range overrideList {
-		if override.DecryptorTypeID != nil && *override.DecryptorTypeID > 0 {
-			decryptorIDs = append(decryptorIDs, *override.DecryptorTypeID)
-		}
-	}
-	decryptors, err := loadInventionDecryptors(ctx, tx, decryptorIDs)
-	if err != nil {
-		return jobPlanSpec{}, err
-	}
-	decryptorModifiers := func(id int64) (int64, int64, int64, error) {
-		if id <= 0 {
-			return 0, 0, 0, nil
-		}
-		d, ok := decryptors[id]
-		if !ok {
-			return 0, 0, 0, fmt.Errorf("selected decryptor unavailable")
-		}
-		return d.MaterialDelta, d.TimeDelta, d.RunsDelta, nil
-	}
-
-	roots := make([]planRoot, 0, len(targets))
-	for _, target := range targets {
-		route := discovery.targetRouteByID[target.ID]
-		detail, ok := discovery.details[route]
-		if !ok {
-			return jobPlanSpec{}, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", route.ProductID)
-		}
-		cfg, err := targetPlanConfigWithResolver(target, route, detail, defaultResolver, origins, decryptorModifiers, lookupSite, discovery.unrefined[route])
-		if err != nil {
-			return jobPlanSpec{}, err
-		}
-		roots = append(roots, planRoot{TargetID: target.ID, RunsPerLine: target.RunsPerLine, Lines: target.Lines, RemainderRuns: target.RemainderRuns, Config: cfg})
-	}
-
-	intermediateResolver := func(productID, _ int64) (planConfig, bool, error) {
-		selection, ok := discovery.intermediate[productID]
-		if !ok {
-			return planConfig{}, false, nil
-		}
-		detail, ok := discovery.details[selection.route]
-		if !ok {
-			return planConfig{}, false, fmt.Errorf("selected recipe for product %d is unavailable or mismatched", productID)
-		}
-		cfg, err := intermediatePlanConfigWithResolver(productID, selection, detail, defaultResolver, overrides, origins, decryptorModifiers, lookupSite, discovery.unrefined[selection.route])
-		if err != nil {
-			return planConfig{}, false, err
-		}
-		return cfg, true, nil
-	}
-	return jobPlanSpec{jobID: jobID, mode: mode, roots: roots, resolveIntermediate: intermediateResolver}, nil
+	return loadSingleJobPlanSpec(ctx, tx, userID, jobID, mode, resolveSiteFn)
 }
 
 // resolvePlanOrigin respects explicit/copied selections even when stale, and
@@ -344,42 +111,58 @@ func resolvePlanOrigin(recipeID int64, kind string, originID int64, originSource
 	}
 }
 
+type jobRouteDiscovery struct {
+	targetRoutes    []Route
+	targetRouteByID map[int64]Route
+	intermediate    map[int64]intermediateSelection
+	made            map[int64]bool
+	details         map[Route]resolvedRecipe
+	unrefined       map[Route]*UnrefinedRecipe
+}
+
+type jobRouteDiscoveryOptions struct {
+	// traverseBought keeps saved-buy routes and a single unambiguous fallback
+	// route in the discovery result so their recipe inputs remain reachable
+	// for the optimization graph.
+	traverseBought bool
+}
+
 // discoverJobRoutes resolves the target routes and then recursively decides
 // each ingredient product's make/buy state from the global job choices and
 // copied Make defaults. A root product consumed as an ingredient is decided
 // independently and never inherits the target route implicitly.
-func discoverJobRoutes(ctx context.Context, tx pgx.Tx, defaults map[string]BlueprintDefault, choices map[int64]routeChoice, targets []jobTarget, settings ...reactionSettings) (struct {
-	targetRoutes    []Route
-	targetRouteByID map[int64]Route
-	intermediate    map[int64]intermediateSelection
-	details         map[Route]resolvedRecipe
-	unrefined       map[Route]*UnrefinedRecipe
-}, error) {
+func discoverJobRoutes(ctx context.Context, tx pgx.Tx, defaults map[string]BlueprintDefault, choices map[int64]routeChoice, targets []jobTarget, settings ...reactionSettings) (jobRouteDiscovery, error) {
 	return discoverJobRoutesWithResolver(ctx, tx, blueprintDefaultResolverFromExact(defaults), choices, targets, settings...)
 }
 
-func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blueprintDefaultResolver, choices map[int64]routeChoice, targets []jobTarget, settings ...reactionSettings) (struct {
-	targetRoutes    []Route
-	targetRouteByID map[int64]Route
-	intermediate    map[int64]intermediateSelection
-	details         map[Route]resolvedRecipe
-	unrefined       map[Route]*UnrefinedRecipe
-}, error) {
-	result := struct {
-		targetRoutes    []Route
-		targetRouteByID map[int64]Route
-		intermediate    map[int64]intermediateSelection
-		details         map[Route]resolvedRecipe
-		unrefined       map[Route]*UnrefinedRecipe
-	}{
-		targetRouteByID: make(map[int64]Route, len(targets)),
-		intermediate:    make(map[int64]intermediateSelection),
-		details:         make(map[Route]resolvedRecipe),
-		unrefined:       make(map[Route]*UnrefinedRecipe),
-	}
+func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blueprintDefaultResolver, choices map[int64]routeChoice, targets []jobTarget, settings ...reactionSettings) (jobRouteDiscovery, error) {
+	return discoverJobRoutesWithSDE(ctx, tx, nil, resolver, choices, targets, settings...)
+}
+
+// discoverJobRoutesWithSDE is discoverJobRoutesWithResolver with optional
+// transaction-local SDE sharing. A nil sde preserves the direct single-job
+// reads for callers outside ProjectQueuePage.
+func discoverJobRoutesWithSDE(ctx context.Context, tx pgx.Tx, sde *planLoadSession, resolver blueprintDefaultResolver, choices map[int64]routeChoice, targets []jobTarget, settings ...reactionSettings) (jobRouteDiscovery, error) {
 	var reactions reactionSettings
 	if len(settings) > 0 {
 		reactions = settings[0]
+	}
+	return discoverJobRoutesWithOptions(ctx, tx, sde, resolver, choices, targets, reactions, jobRouteDiscoveryOptions{})
+}
+
+// discoverOptimizationRoutesWithSDE discovers every reachable intermediate,
+// including hidden intermediates below saved or default Buy branches.
+func discoverOptimizationRoutesWithSDE(ctx context.Context, tx pgx.Tx, sde *planLoadSession, resolver blueprintDefaultResolver, choices map[int64]routeChoice, targets []jobTarget, reactions reactionSettings) (jobRouteDiscovery, error) {
+	return discoverJobRoutesWithOptions(ctx, tx, sde, resolver, choices, targets, reactions, jobRouteDiscoveryOptions{traverseBought: true})
+}
+
+func discoverJobRoutesWithOptions(ctx context.Context, tx pgx.Tx, sde *planLoadSession, resolver blueprintDefaultResolver, choices map[int64]routeChoice, targets []jobTarget, reactions reactionSettings, opts jobRouteDiscoveryOptions) (jobRouteDiscovery, error) {
+	result := jobRouteDiscovery{
+		targetRouteByID: make(map[int64]Route, len(targets)),
+		intermediate:    make(map[int64]intermediateSelection),
+		made:            make(map[int64]bool),
+		details:         make(map[Route]resolvedRecipe),
+		unrefined:       make(map[Route]*UnrefinedRecipe),
 	}
 	var catalogIndex reactionCatalogIndex
 	var catalogLoaded bool
@@ -387,7 +170,13 @@ func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blue
 		if catalogLoaded {
 			return catalogIndex, nil
 		}
-		index, err := loadReactionCatalogIndex(ctx, tx)
+		var index reactionCatalogIndex
+		var err error
+		if sde != nil {
+			index, err = sde.reactionCatalogIndex()
+		} else {
+			index, err = loadReactionCatalogIndex(ctx, tx)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -427,7 +216,13 @@ func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blue
 		if len(batch) == 0 {
 			break
 		}
-		details, err := resolveRoutesDetailed(ctx, tx, batch)
+		var details map[Route]resolvedRecipe
+		var err error
+		if sde != nil {
+			details, err = sde.resolvedRoutesFor(batch)
+		} else {
+			details, err = resolveRoutesDetailed(ctx, tx, batch)
+		}
 		if err != nil {
 			return result, err
 		}
@@ -462,7 +257,13 @@ func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blue
 			for _, candidate := range rawCandidates {
 				formulaIDs = append(formulaIDs, candidate.entry.Pair.RawFormula)
 			}
-			records, err := resolveRawReactionFormulas(ctx, tx, formulaIDs)
+			var records map[int64]rawReactionFormula
+			var err error
+			if sde != nil {
+				records, err = sde.rawReactionFormulasFor(formulaIDs)
+			} else {
+				records, err = resolveRawReactionFormulas(ctx, tx, formulaIDs)
+			}
 			if err != nil {
 				return result, err
 			}
@@ -510,7 +311,13 @@ func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blue
 				seenNodes[id] = true
 			}
 		}
-		available, routeGroups, err := discoverRoutesWithGroups(ctx, tx, ingredientIDs)
+		var available []Route
+		var routeGroups map[Route]int64
+		if sde != nil {
+			available, routeGroups, err = sde.discoveredRoutesFor(ingredientIDs)
+		} else {
+			available, routeGroups, err = discoverRoutesWithGroups(ctx, tx, ingredientIDs)
+		}
 		if err != nil {
 			return result, err
 		}
@@ -523,6 +330,15 @@ func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blue
 			decided[productID] = true
 			if choice, ok := choices[productID]; ok {
 				if !choice.makeProduct {
+					if !opts.traverseBought {
+						continue
+					}
+					if !routeDiscovered(byProduct[productID], choice.route) {
+						continue
+					}
+					result.intermediate[productID] = intermediateSelection{route: choice.route, source: "choice"}
+					result.made[productID] = false
+					nextRoutes = append(nextRoutes, choice.route)
 					continue
 				}
 				valid := false
@@ -536,6 +352,7 @@ func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blue
 					return result, fmt.Errorf("selected recipe for product %d is unavailable", productID)
 				}
 				result.intermediate[productID] = intermediateSelection{route: choice.route, source: "choice"}
+				result.made[productID] = true
 				nextRoutes = append(nextRoutes, choice.route)
 				continue
 			}
@@ -556,7 +373,15 @@ func discoverJobRoutesWithResolver(ctx context.Context, tx pgx.Tx, resolver blue
 			// No silent route preference when multiple defaults match.
 			if picked != nil && !ambiguous {
 				result.intermediate[productID] = intermediateSelection{route: *picked, source: "default"}
+				result.made[productID] = true
 				nextRoutes = append(nextRoutes, *picked)
+			} else if opts.traverseBought && picked == nil && len(byProduct[productID]) == 1 {
+				// Bought by default, but the only available route is
+				// unambiguous and can be toggled to Make.
+				route := byProduct[productID][0]
+				result.intermediate[productID] = intermediateSelection{route: route, source: "default"}
+				result.made[productID] = false
+				nextRoutes = append(nextRoutes, route)
 			}
 		}
 		pendingRoutes = nextRoutes

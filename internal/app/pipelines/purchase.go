@@ -55,6 +55,7 @@ type purchaseBreakdownView struct {
 	Quantity                           int64
 	Unit, Total                        float64
 	BaseUnitPrice, CourierUnitPrice    string
+	CustomsUnitPrice                   string
 	CourierIncluded                    bool
 	UnitPrice, TotalPrice, Volume      string
 	UnitPriceSort, TotalPriceSort      string
@@ -215,6 +216,12 @@ func purchaseConsumerName(key string, steps map[string]pipeline.Step, names map[
 
 func purchaseDestinationName(consumerKey string, siteID, locationID int64,
 	steps map[string]pipeline.Step, locations map[int64]string) string {
+	if siteID == planetaryPricingSiteID {
+		return "Planetary industry"
+	}
+	if step, ok := steps[consumerKey]; ok && step.Kind == "planetary" && siteID == step.Site.ID {
+		return "Planetary industry"
+	}
 	if step, ok := steps[consumerKey]; ok {
 		if siteID == 0 || siteID == step.Site.ID {
 			if name := strings.TrimSpace(step.Site.Name); name != "" {
@@ -515,6 +522,9 @@ func pricePurchaseSites(pricing *materialPricing, science scienceView, names map
 			bd.UnitPriceSort = purchaseSortNumber(batch.Unit)
 			bd.BaseUnitPrice = scienceISK(batch.BaseUnit)
 			bd.CourierUnitPrice = scienceISK(batch.CourierUnit)
+			if profitFinite(batch.CustomsUnit) && batch.CustomsUnit > 0 {
+				bd.CustomsUnitPrice = scienceISK(batch.CustomsUnit)
+			}
 			bd.CourierIncluded = batch.CourierIncluded
 			bd.TotalPrice = scienceISK(batch.Total)
 			bd.TotalPriceSort = purchaseSortNumber(batch.Total)
@@ -722,12 +732,14 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 			} else {
 				liveByType[edge.ProductID] += edge.Quantity
 			}
+			step, hasStep := steps[edge.ConsumerKey]
 			siteID := purchaseEdgeDestination(edge, steps)
+			siteID = materialPricingDestination(siteID, step, edge.Science)
 			if edge.Science && pricing.inventionID > 0 {
 				siteID = pricing.inventionID
 			}
 			locationID := int64(0)
-			if step, ok := steps[edge.ConsumerKey]; ok && siteID == step.Site.ID {
+			if hasStep && siteID == step.Site.ID {
 				locationID = step.Site.ID
 			}
 			key := purchaseDemandKey{consumerKey: edge.ConsumerKey, destination: siteID, science: edge.Science}
@@ -758,7 +770,8 @@ func buildPurchaseViewAt(now time.Time, gross, live pipeline.Layout, projection 
 	}
 	for typeID, bought := range boughtByType {
 		for _, consumer := range bought.Consumers {
-			destination := consumer.DestinationSiteID
+			destination := materialPricingDestination(consumer.DestinationSiteID,
+				steps[consumer.ConsumerKey], consumer.Science)
 			if consumer.Science && pricing.inventionID > 0 {
 				destination = pricing.inventionID
 			}

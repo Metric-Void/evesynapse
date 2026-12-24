@@ -370,6 +370,46 @@ func TestPipelineQueuePerfDiagnostics(t *testing.T) {
 	for _, e := range entries[:limit] {
 		t.Logf("%4d  %s", e.count, e.sql)
 	}
+	// The synthetic SDE has no import marker. Also measure warm page
+	// reuse with a marker like a normal import, keeping the original
+	// unversioned measurement above for comparison.
+	if _, err := full.app.pool.Exec(ctx, `INSERT INTO sde_meta(key,value) VALUES('imported_at','perf-fixture')
+		ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`); err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []struct {
+		label   string
+		handler http.Handler
+	}{
+		{"Warm/Calculate", calcHandler}, {"Warm/Render", renderHandler},
+	} {
+		perfWarmup(t, phase.handler, full.cookie, perfPipelinePath(full, "plan"), 1)
+		measure(phase.label, func() {
+			if code, _ := perfRequest(phase.handler, full.cookie, perfPipelinePath(full, "plan")); code != http.StatusOK {
+				t.Fatalf("%s: %d", phase.label, code)
+			}
+		})
+	}
+	// A switch between two saved plans should not reserve all 18 other
+	// jobs from scratch. Use the same destination for both measurements.
+	store := pipeline.Store{Pool: full.app.pool}
+	for _, id := range []int64{full.jobID, full.lastJobID} {
+		rev, _, err := store.List(ctx, full.userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetJobQueued(ctx, full.userID, rev, id, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	renderSaved := func() {
+		if code, _ := perfRequest(renderHandler, full.cookie, perfPipelinePath(full, "plan")); code != http.StatusOK {
+			t.Fatalf("saved plan: %d", code)
+		}
+	}
+	measure("Saved/First", renderSaved)
+	perfWarmup(t, renderHandler, full.cookie, perfPipelineJobPath(full.lastJobID, "plan"), 1)
+	measure("Saved/Switch", renderSaved)
 }
 
 func BenchmarkPipelineQueuePerf(b *testing.B) {

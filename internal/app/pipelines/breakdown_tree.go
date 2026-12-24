@@ -262,6 +262,9 @@ func breakdownNumber(value float64) string {
 }
 
 func breakdownDestinationName(v *view, siteID int64) string {
+	if siteID == planetaryPricingSiteID {
+		return "Planetary industry"
+	}
 	if siteID <= 0 {
 		return "Unspecified site"
 	}
@@ -350,6 +353,7 @@ func applyBreakdownPricing(v *view, steps []stepView) []breakdownGasBatch {
 			if siteID <= 0 {
 				siteID = step.Site.ID
 			}
+			siteID = materialPricingDestination(siteID, step.Step, false)
 			typeIDByInput[input] = input.ProductID
 			key := breakdownPriceKey{typeID: input.ProductID, siteID: siteID}
 			group := groups[key]

@@ -275,6 +275,21 @@ func pipelineResolveAssets(ownerID int64, corporate bool, items []esi.Asset, met
 	if err != nil {
 		return pipelineAssetResolution{}, err
 	}
+	return pipelineResolveAssetTree(ownerID, corporate, tree, meta, rules, tracked, verify, strict)
+}
+
+// pipelineResolveAssetTree applies source selection rules to an already
+// validated containment tree. The tree is treated as immutable, so an
+// authorized snapshot's cached structural tree can be reused across requests
+// while selection rules, site verification and SDE classification are still
+// applied freshly for each caller.
+func pipelineResolveAssetTree(ownerID int64, corporate bool, tree *pipelineAssetTree, meta map[int64]pipelineAssetTypeInfo, rules pipelineAssetRules, tracked map[int64]bool, verify pipelineSiteVerifier, strict bool) (pipelineAssetResolution, error) {
+	if ownerID <= 0 {
+		return pipelineAssetResolution{}, fmt.Errorf("invalid asset owner")
+	}
+	if tree == nil {
+		return pipelineAssetResolution{}, fmt.Errorf("invalid asset source")
+	}
 	if corporate {
 		return resolvePipelineCorporateAssets(ownerID, tree, meta, rules, tracked, verify, strict)
 	}

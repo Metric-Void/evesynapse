@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -322,7 +323,7 @@ func grossProgressStepLines(input planGraphInput) ([]GrossLine, error) {
 func reserveQueuedProjectionLive(ctx context.Context, tx pgx.Tx, job Job, input planGraphInput,
 	facilityLocations map[int64]int64, liveAllocator *queueSupplyAllocator,
 	priorUsedByKey map[projectionPoolKey]int64, priorUsageRows *[]QueuePoolUsage,
-	resolveInventionSite func() (int64, error)) ([]GrossLine, error) {
+	resolveInventionSite func() (int64, error), sde *planLoadSession) ([]GrossLine, error) {
 	// Queue jobs before the selected job (or every queued job when a saved
 	// plan is selected) only need to reserve their exact live lots, including
 	// science consumables, and carry prior usage forward; their full display is
@@ -331,7 +332,12 @@ func reserveQueuedProjectionLive(ctx context.Context, tx pgx.Tx, job Job, input 
 	if err != nil {
 		return nil, err
 	}
-	scienceFacts, err := loadScienceReferenceFacts(ctx, tx, &gross)
+	var scienceFacts *scienceReferenceFacts
+	if sde != nil {
+		scienceFacts, err = sde.scienceReferenceFactsFor(&gross)
+	} else {
+		scienceFacts, err = loadScienceReferenceFacts(ctx, tx, &gross)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +381,7 @@ func reserveQueuedProjectionLive(ctx context.Context, tx pgx.Tx, job Job, input 
 func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInput,
 	facilityLocations map[int64]int64, liveAllocator, stockAllocator *queueSupplyAllocator,
 	priorUsedByKey map[projectionPoolKey]int64, priorUsageRows []QueuePoolUsage,
-	resolveInventionSite func() (int64, error)) (JobProjection, map[projectionPoolKey]int64, []QueuePoolUsage, error) {
+	resolveInventionSite func() (int64, error), sde *planLoadSession) (JobProjection, map[projectionPoolKey]int64, []QueuePoolUsage, error) {
 	// The selected job (and every queued job for the full ProjectQueue call)
 	// keeps the complete three-pass projection. Saved plans use an isolated
 	// full clone of the post-queue live allocator as their live pass and a
@@ -390,7 +396,12 @@ func projectFullJob(ctx context.Context, tx pgx.Tx, job Job, input planGraphInpu
 	// SDE reference facts are immutable for the job. Load them once from
 	// the gross layout, whose steps are a superset of both supply-aware
 	// passes, and calculate each pass independently with its own lines.
-	scienceFacts, err := loadScienceReferenceFacts(ctx, tx, &gross)
+	var scienceFacts *scienceReferenceFacts
+	if sde != nil {
+		scienceFacts, err = sde.scienceReferenceFactsFor(&gross)
+	} else {
+		scienceFacts, err = loadScienceReferenceFacts(ctx, tx, &gross)
+	}
 	if err != nil {
 		return JobProjection{}, nil, nil, err
 	}
@@ -621,8 +632,20 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 		result.projections = make([]JobProjection, len(jobs))
 	}
 
+	var sde *planLoadSession
+	var batch *queuePlanLoader
+	if page {
+		sde = newPlanLoadSession(ctx, tx, userID, resolveSiteFn)
+		batch = newQueuePlanLoader(sde, jobs)
+	}
 	loadSpec := func(job Job) (planGraphInput, error) {
-		spec, err := loadJobPlanSpec(ctx, tx, userID, job.ID, job.Mode, resolveSiteFn)
+		var spec jobPlanSpec
+		var err error
+		if batch != nil {
+			spec, err = batch.load(job)
+		} else {
+			spec, err = loadJobPlanSpec(ctx, tx, userID, job.ID, job.Mode, resolveSiteFn)
+		}
 		if err != nil {
 			return planGraphInput{}, err
 		}
@@ -643,7 +666,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 			}
 			stockAllocator := liveAllocator.cloneHangarOnly()
 			projection, usageMap, currentRows, err := projectFullJob(ctx, tx, job, input,
-				facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
+				facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite, sde)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -664,7 +687,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 			stockAllocator := liveAllocator.cloneHangarOnly()
 			planAllocator := liveAllocator.cloneWithIncoming()
 			projection, _, _, err := projectFullJob(ctx, tx, job, input,
-				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
+				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite, sde)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -673,13 +696,25 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 		return result, nil
 	}
 
+	cache, _ := ctx.Value(savedPoolKey{}).(savedPoolContext)
+	hit := cache.hit
+	if hit != nil && (hit.userID != userID || len(hit.lines) != len(jobs)) {
+		hit = nil
+	}
 	if selectedIndex >= 0 && jobs[selectedIndex].Saved {
 		// Every queued job reserves its exact live lots first, regardless of
 		// the display order of saved plans. The selected saved plan then uses
 		// an isolated full copy of the post-queue state; other saved plans
 		// only need gross progress lines.
+		if hit != nil && !hit.restore(liveAllocator) {
+			hit = nil
+		}
+		if hit != nil {
+			priorUsedByKey, priorUsageRows = hit.used, hit.usage
+			result.stepLines = copyProgressLines(hit.lines)
+		}
 		for i, job := range jobs {
-			if job.Saved {
+			if hit != nil || job.Saved {
 				continue
 			}
 			input, err := loadSpec(job)
@@ -687,14 +722,14 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 				return queueProjectionResult{}, err
 			}
 			lines, err := reserveQueuedProjectionLive(ctx, tx, job, input,
-				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows, resolveInventionSite)
+				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows, resolveInventionSite, sde)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
 			result.stepLines[i] = lines
 		}
 		for i, job := range jobs {
-			if !job.Saved {
+			if !job.Saved || (hit != nil && i != selectedIndex) {
 				continue
 			}
 			input, err := loadSpec(job)
@@ -712,13 +747,16 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 			stockAllocator := liveAllocator.cloneHangarOnly()
 			planAllocator := liveAllocator.cloneWithIncoming()
 			projection, _, _, err := projectFullJob(ctx, tx, job, input,
-				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
+				facilityLocations, planAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite, sde)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
 			result.stepLines[i] = StepProgressLines(projection.Gross.Lines)
 			selected := projection
 			result.selected = &selected
+		}
+		if hit == nil && cache.put != nil {
+			cache.put(&SavedPlanPool{userID, reservedLots(liveAllocator), priorUsedByKey, priorUsageRows, copyProgressLines(result.stepLines)})
 		}
 		return result, nil
 	}
@@ -727,6 +765,10 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 	// jobs before the selected one reserve live, later queued jobs and all
 	// saved plans need only gross progress lines.
 	for i, job := range jobs {
+		if hit != nil && (job.Saved || i > selectedIndex) {
+			result.stepLines[i] = slices.Clone(hit.lines[i])
+			continue
+		}
 		input, err := loadSpec(job)
 		if err != nil {
 			return queueProjectionResult{}, err
@@ -741,7 +783,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 		}
 		if selectedIndex >= 0 && i < selectedIndex {
 			lines, err := reserveQueuedProjectionLive(ctx, tx, job, input,
-				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows, resolveInventionSite)
+				facilityLocations, liveAllocator, priorUsedByKey, &priorUsageRows, resolveInventionSite, sde)
 			if err != nil {
 				return queueProjectionResult{}, err
 			}
@@ -758,7 +800,7 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 		}
 		stockAllocator := liveAllocator.cloneHangarOnly()
 		projection, usageMap, currentRows, err := projectFullJob(ctx, tx, job, input,
-			facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite)
+			facilityLocations, liveAllocator, stockAllocator, priorUsedByKey, priorUsageRows, resolveInventionSite, sde)
 		if err != nil {
 			return queueProjectionResult{}, err
 		}
@@ -769,6 +811,9 @@ func projectQueueWithMode(ctx context.Context, tx pgx.Tx, userID int64, jobs []J
 		result.stepLines[i] = StepProgressLines(projection.Gross.Lines)
 		selected := projection
 		result.selected = &selected
+	}
+	if hit == nil && cache.put != nil {
+		cache.put(&SavedPlanPool{userID: userID, lines: copyProgressLines(result.stepLines)})
 	}
 	return result, nil
 }

@@ -12,6 +12,7 @@ import (
 	"evesynapse/internal/buildplan"
 	"evesynapse/internal/esi"
 	"evesynapse/internal/pipeline"
+	"evesynapse/internal/piplan"
 )
 
 // profitView is the gross job valuation shown above the selected job. It
@@ -199,19 +200,44 @@ func profitAdjusted(data profitData, typeID int64) (float64, bool, string) {
 	return 0, false, "missing adjusted price"
 }
 
-func calculateProfit(layout pipeline.Layout, data profitData) profitView {
-	issues := &profitIssues{}
-
-	value, valueOK := profitOutputValue(layout, data, issues)
+// profitTotalCost is the gross cost side shared by the displayed profit view
+// and in-memory optimization evaluation. It charges bought external demand
+// (including destination courier and gas conversion), expected science
+// consumables, manufacturing/reaction installation fees and invention fees.
+func profitTotalCost(layout pipeline.Layout, data profitData, issues *profitIssues) (float64, bool) {
 	materialCost, materialOK := profitMaterialCost(layout, data, issues)
 	fees, feesOK := profitJobFees(layout, data, issues)
-
 	costOK := materialOK && feesOK
 	totalCost := materialCost + fees
 	if costOK && (!profitFinite(totalCost) || totalCost < 0) {
 		issues.add("job cost is invalid")
 		costOK = false
 	}
+	return totalCost, costOK
+}
+
+// calculateProfitCost returns the same gross cost shown as the displayed
+// Profit Cost, or a concise reason when it is incomplete. Output value quotes
+// are deliberately not required because the displayed Cost side remains
+// available when only the sale value is unknown.
+func calculateProfitCost(layout pipeline.Layout, data profitData) (float64, string) {
+	issues := &profitIssues{}
+	totalCost, costOK := profitTotalCost(layout, data, issues)
+	if !costOK {
+		reason := issues.summary()
+		if reason == "" {
+			reason = "job cost is unavailable"
+		}
+		return 0, reason
+	}
+	return totalCost, ""
+}
+
+func calculateProfit(layout pipeline.Layout, data profitData) profitView {
+	issues := &profitIssues{}
+
+	value, valueOK := profitOutputValue(layout, data, issues)
+	totalCost, costOK := profitTotalCost(layout, data, issues)
 	if valueOK && (!profitFinite(value) || value < 0) {
 		issues.add("output value is invalid")
 		valueOK = false
@@ -378,13 +404,34 @@ func profitMaterialCostPriced(layout pipeline.Layout, data profitData, engine *m
 	complete := true
 
 	steps := make(map[string]pipeline.Step, len(layout.Steps))
+	// Connected schematics share one planet. Only final outputs and the
+	// quantities sent to non-PI jobs cross the customs office outbound.
+	// Purchased imports are priced separately by materialPricing.batch.
+	export := func(typeID, quantity int64) {
+		if engine.piFees.CustomsPct == 0 || quantity == 0 {
+			return
+		}
+		commodity, ok := piplan.AllCommodities[data.names[typeID]]
+		if !ok {
+			issues.add("missing PI export taxable value for %s", profitTypeLabel(data.names, typeID))
+			complete = false
+			return
+		}
+		cost += float64(quantity) * commodity.TaxValue * (engine.piFees.CustomsPct / 100)
+	}
 	for _, step := range layout.Steps {
 		steps[step.Key] = step
+		if step.Root && step.Kind == "planetary" {
+			export(step.ProductID, step.Output)
+		}
 	}
 	demands := map[profitMaterialDemandKey]int{}
 	order := make([]profitMaterialDemand, 0)
 	for _, edge := range layout.Edges {
 		if edge.ProducerKey != "" {
+			if !edge.Science && steps[edge.ProducerKey].Kind == "planetary" && steps[edge.ConsumerKey].Kind != "planetary" {
+				export(edge.ProductID, edge.Quantity)
+			}
 			continue
 		}
 		if edge.Quantity < 0 {
@@ -404,6 +451,7 @@ func profitMaterialCostPriced(layout pipeline.Layout, data profitData, engine *m
 				siteID = step.Site.ID
 			}
 		}
+		siteID = materialPricingDestination(siteID, steps[edge.ConsumerKey], edge.Science)
 		key := profitMaterialDemandKey{typeID: edge.ProductID, siteID: siteID}
 		index, ok := demands[key]
 		if !ok {

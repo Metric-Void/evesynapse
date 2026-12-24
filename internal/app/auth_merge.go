@@ -76,6 +76,7 @@ var accountMergeRules = []accountMergeRule{
 	{Table: "pipeline_material_overrides", Column: "user_id", Key: []string{"type_id"}},
 	{Table: "pipeline_gas_choices", Column: "user_id", Key: []string{"gas_type_id"}},
 	{Table: "pipeline_reprocessing_settings", Column: "user_id", Key: []string{}},
+	{Table: "pipeline_pi_fees", Column: "user_id", Key: []string{}},
 	{Table: "pipeline_reaction_routes", Column: "user_id", Key: []string{"product_type_id"}},
 	{Table: "pipeline_hangar_sources", Column: "user_id", Key: []string{"owner_kind", "owner_id", "location_id", "division"}},
 	{Table: "pipeline_asset_branches", Column: "user_id", Key: []string{"owner_kind", "owner_id", "location_id", "branch_id"}},
