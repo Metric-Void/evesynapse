@@ -320,7 +320,9 @@ func TestApplyQueuePlanDataRowTonesCoverEveryReadinessCase(t *testing.T) {
 		{name: "finished positive runs stays red with stock", status: "finished", onHand: 1000, need: 100, liveRuns: 2, wantTone: "finished-short", wantTextParts: []string{"Finished", "runs remaining"}, wantState: "finished"},
 		{name: "unfinished covered by stock is green", status: "not_started", onHand: 100, need: 100, covered: true, wantTone: "fits", wantTextParts: []string{"Covered", "no remaining runs", "selected stock"}, wantState: "covered", wantFits: true},
 		{name: "unfinished covered by incoming is green", status: "not_started", incoming: 1000, need: 100, covered: true, wantTone: "fits", wantTextParts: []string{"Covered", "no remaining runs", "incoming output"}, wantState: "covered"},
-		{name: "started covered stays green manual running", status: "started", onHand: 100, need: 100, covered: true, wantTone: "fits", wantTextParts: []string{"Covered", "no remaining runs"}, wantState: "running", wantFits: true},
+		{name: "started covered stays green manual running", status: "started", onHand: 100, need: 100, covered: true, wantTone: "fits", wantTextParts: []string{"Covered", "no remaining runs", "selected stock"}, wantState: "running", wantFits: true},
+		{name: "started stock short with incoming coverage stays blue", status: "started", incoming: 1000, need: 100, covered: true, wantTone: "started-short", wantTextParts: []string{"Started", "supply short", "incoming output"}, wantState: "running"},
+		{name: "started partly stocked with incoming coverage stays blue", status: "started", onHand: 40, incoming: 1000, need: 100, covered: true, wantTone: "started-short", wantTextParts: []string{"Started", "supply short", "selected stock and incoming output"}, wantState: "running"},
 		{name: "started positive runs stays blue", status: "started", incoming: 1000, need: 100, liveRuns: 2, wantTone: "started-short", wantTextParts: []string{"Started", "runs remaining"}, wantState: "running"},
 		{name: "not started positive can start all", status: "not_started", onHand: 0, incoming: 1000, need: 100, startable: 7, canAll: true, canSplit: true, liveRuns: 3, wantTone: "startable-all", wantTextParts: []string{"can start all"}, wantState: "actionable"},
 		{name: "not started positive can start some", status: "not_started", onHand: 0, need: 100, startable: 2, canSplit: true, liveRuns: 3, wantTone: "startable-split", wantTextParts: []string{"at least one full split"}, wantState: "actionable"},
@@ -677,9 +679,9 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		"Stock short · at least one full split can start",
 		"pipeline-tone-help", "Row colors", "pipeline-tone-legend",
 		"Grey: finished, no remaining runs", "Red: finished, runs remaining",
-		"Green: covered, no remaining runs", "Blue: started, runs remaining",
+		"Green: covered, no remaining runs", "Blue: started, runs remaining or stock short with incoming coverage",
 		"Orange: at least one full split", "Neutral: unknown or no complete split",
-		"Row colors follow the Runs column: remaining live runs after selected stock, incoming output and covered parents in queue order. Grey finished and green covered rows have no runs left, but that does not mean the products are physically on hand. Finished rows with runs remaining are red, started rows are blue, and other unfinished rows use physical hangar startability. Each step's shared ingredients are counted independently for startability.",
+		"Row colors follow the Runs column: remaining live runs after selected stock, incoming output and covered parents in queue order. Grey finished and green covered rows have no runs left, but that does not mean the products are physically on hand. Finished rows with runs remaining are red. Started rows with runs remaining, or with current supply short and covered by incoming output, are blue; started rows already covered by stock are green. Other unfinished rows use physical hangar startability. Each step's shared ingredients are counted independently for startability.",
 		`aria-current="true"`,
 	} {
 		if !strings.Contains(html, want) {
@@ -731,6 +733,7 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 		Sites: []preparationSiteView{
 			{
 				SiteName: "Factory", Consumer: "Module, Component", Requested: 9, AllocatedHangar: 9,
+				StockElsewhere: 9, StockElsewhereAt: []stockLocationView{{Location: "Station X", Quantity: 9}},
 				Conversion: "processed stock · scrap",
 				Transfers: []preparationTransferView{{
 					TypeID: 93001, Name: "Module", Quantity: 9, From: "Station X", To: "Factory",
@@ -765,10 +768,10 @@ func TestStep9TemplateRendersGroupActionsAndPreparation(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="pipeline-preparation"`, `class="mk-table pipeline-preparation-table"`,
-		`data-pipeline-prep-sort="transfers"`, `data-pipeline-plan-tip-trigger`,
+		`data-pipeline-prep-sort="site"`, `data-pipeline-plan-tip-trigger`,
 		"Stock elsewhere / inbound",
 		`data-pipeline-filter="preparation"`, "Module", "Factory", "Station X", "Station Y",
-		"pilot · division 2", "processed stock", "scrap",
+		"Transfer 9", "processed stock", "scrap",
 		"location unknown", "Unbound Site", "active, ready", "2026-12-21 10:00 UTC",
 		"from Factory", "0 / 5", "Inbound · 5",
 	} {

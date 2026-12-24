@@ -1066,7 +1066,8 @@ func step10PrepTransferRows(t *testing.T, body string) []step10PrepSiteRow {
 	t.Helper()
 	var out []step10PrepSiteRow
 	for _, row := range step10PrepSiteRows(t, body) {
-		if step10PrepSiteValue(t, row, "From") != "—" {
+		status := step10PrepSiteValue(t, row, "Status")
+		if strings.Contains(status, "Transfer ") || strings.Contains(status, "Future shipment ") {
 			out = append(out, row)
 		}
 	}
@@ -1075,8 +1076,8 @@ func step10PrepTransferRows(t *testing.T, body string) []step10PrepSiteRow {
 
 func step10CheckTransfer(t *testing.T, row step10PrepSiteRow, quantity int64) {
 	t.Helper()
-	if got := step10PrepSiteValue(t, row, "From"); got != step10StationBName {
-		t.Fatalf("Preparation source = %q, want only %q", got, step10StationBName)
+	if got := step10PrepSiteValue(t, row, "Stock elsewhere / inbound"); !strings.Contains(got, step10StationBName) {
+		t.Fatalf("Preparation tooltip = %q, want stock at %q", got, step10StationBName)
 	}
 	if got := step10PrepSiteValue(t, row, "Consuming site"); got != step10StationAName {
 		t.Fatalf("Preparation destination = %q, want only %q", got, step10StationAName)

@@ -1139,7 +1139,7 @@ function buildPage(doc, opts) {
     });
   } else if (opts.view === "preparation") {
     const columns = [
-      ["item", "Item"], ["transfers", "From"], ["site", "Consuming site"],
+      ["item", "Item"], ["site", "Consuming site"],
       ["needed", "Needed"], ["stockhere", "Stock here"], ["stockelsewhere", "Stock elsewhere / inbound"],
       ["tobuy", "To buy"], ["tomake", "To make"], ["status", "Status"],
     ];
@@ -1160,41 +1160,24 @@ function buildPage(doc, opts) {
     const prepBody = new El("tbody");
     const prepRows = [];
     const defaults = [
-      // Multi-source Tritanium at Factory: two origin routes, demand once.
-      { id: "trit-x", item: "Tritanium", site: "Factory", search: "Tritanium Factory Station X", primary: true,
-        cells: { item: "Tritanium", site: "Factory", needed: "100", stockhere: "0", stockelsewhere: "100", tobuy: "0", tomake: "0", transfers: "30 Station X → Factory", status: "Transfer 30" },
-        route: { source: "Station X", destination: "Factory" } },
-      { id: "trit-y", item: "Tritanium", site: "Factory", search: "Tritanium Factory Station Y", primary: false,
-        cells: { item: "Tritanium", site: "Factory", needed: "—", stockhere: "—", stockelsewhere: "—", tobuy: "—", tomake: "—", transfers: "70 Station Y → Factory", status: "Transfer 70" },
-        sortValues: { needed: "100", stockhere: "0", stockelsewhere: "100", tobuy: "0", tomake: "0" },
-        statusSort: "Transfer 30 Transfer 70",
-        route: { source: "Station Y", destination: "Factory" } },
-      // Pyerite shares Station X -> Factory with Tritanium.
-      { id: "pye", item: "Pyerite", site: "Factory", search: "Pyerite Factory Station X", primary: true,
-        cells: { item: "Pyerite", site: "Factory", needed: "20", stockhere: "0", stockelsewhere: "20", tobuy: "0", tomake: "0", transfers: "20 Station X → Factory", status: "Transfer 20" },
-        route: { source: "Station X", destination: "Factory" } },
-      // Same source as Pyerite but a different destination sorts first by destination.
-      { id: "mega", item: "Megacyte", site: "Station A", search: "Megacyte Station A Station X", primary: true,
-        cells: { item: "Megacyte", site: "Station A", needed: "5", stockhere: "0", stockelsewhere: "5", tobuy: "0", tomake: "0", transfers: "5 Station X → Station A", status: "Transfer 5" },
-        route: { source: "Station X", destination: "Station A" } },
-      // No transfer stays last in both directions.
-      { id: "noc", item: "Nocxium", site: "Factory", search: "Nocxium Factory inbound", primary: true,
-        cells: { item: "Nocxium", site: "Factory", needed: "50", stockhere: "0", stockelsewhere: "50", tobuy: "50", tomake: "0", transfers: "—", status: "Shortage: buy 50" } },
+      { id: "trit", item: "Tritanium", site: "Factory", search: "Tritanium Factory Station X",
+        cells: { item: "Tritanium", site: "Factory", needed: "100", stockhere: "0", stockelsewhere: "100", tobuy: "0", tomake: "0", status: "Transfer 100" } },
+      { id: "pye", item: "Pyerite", site: "Factory", search: "Pyerite Factory Station X",
+        cells: { item: "Pyerite", site: "Factory", needed: "20", stockhere: "0", stockelsewhere: "20", tobuy: "0", tomake: "0", status: "Transfer 20" } },
+      { id: "mega", item: "Megacyte", site: "Station A", search: "Megacyte Station A Station X",
+        cells: { item: "Megacyte", site: "Station A", needed: "5", stockhere: "0", stockelsewhere: "5", tobuy: "0", tomake: "0", status: "Transfer 5" } },
+      { id: "noc", item: "Nocxium", site: "Factory", search: "Nocxium Factory inbound",
+        cells: { item: "Nocxium", site: "Factory", needed: "50", stockhere: "0", stockelsewhere: "50", tobuy: "50", tomake: "0", status: "Shortage: buy 50" } },
     ];
     const rows = opts.prepRows || defaults;
     rows.forEach(function (row) {
-      const tr = new El("tr", { class: "pipeline-preparation-row" + (row.primary === false ? " is-continuation" : ""), "data-pipeline-prep-row": "", "data-search": row.search || row.item });
+      const tr = new El("tr", { class: "pipeline-preparation-row", "data-pipeline-prep-row": "", "data-search": row.search || row.item });
       columns.forEach(function (entry) {
         const key = entry[0];
         const cellAttrs = { "data-pipeline-prep-cell": key };
         if (key === "needed" || key === "stockhere" || key === "stockelsewhere" || key === "tobuy" || key === "tomake") {
           const raw = row.sortValues && row.sortValues[key] !== undefined ? row.sortValues[key] : row.cells[key];
           cellAttrs["data-sort"] = String(raw === "—" ? (row.sortValues && row.sortValues[key]) || "" : raw);
-        } else if (key === "transfers") {
-          if (row.route) {
-            cellAttrs["data-sort-source"] = row.route.source;
-            cellAttrs["data-sort-destination"] = row.route.destination;
-          }
         } else if (key === "item" || key === "site") {
           cellAttrs["data-sort"] = row.cells[key];
         } else if (key === "status" && row.statusSort) {
@@ -3444,8 +3427,8 @@ test("Purchase Unit cost opens its own shared pricing tooltip without leaking th
 function prepOrder(env) {
   return Array.prototype.map.call(env.prepBody.children, function (row) {
     const item = row.querySelector('[data-pipeline-prep-cell="item"]').textContent;
-    const route = row.querySelector('[data-pipeline-prep-cell="transfers"]').textContent;
-    return item + "|" + route;
+    const site = row.querySelector('[data-pipeline-prep-cell="site"]').textContent;
+    return item + "|" + site;
   });
 }
 
@@ -3454,119 +3437,95 @@ function clickPrepHeader(env, key) {
   dispatch(button, "click");
 }
 
-test("Preparation From sorts by canonical source then destination, groups shared routes and keeps no-transfer rows last", function () {
+test("Preparation lists one row per item and destination with its conditions", function () {
   const env = install({ view: "preparation" });
   assert.deepEqual(prepOrder(env), [
-    "Tritanium|30 Station X → Factory",
-    "Tritanium|70 Station Y → Factory",
-    "Pyerite|20 Station X → Factory",
-    "Megacyte|5 Station X → Station A",
-    "Nocxium|—",
+    "Tritanium|Factory",
+    "Pyerite|Factory",
+    "Megacyte|Station A",
+    "Nocxium|Factory",
   ], "server order before any sort");
-  assert.equal(env.prepHeaders.transfers.getAttribute("aria-sort"), null);
-  assert.equal(env.prepBody.children[0].querySelector('[data-pipeline-prep-cell="status"]').textContent, "Transfer 30",
-    "primary source row shows only its own transfer chip");
-  assert.equal(env.prepBody.children[1].querySelector('[data-pipeline-prep-cell="status"]').textContent, "Transfer 70",
-    "continuation source row shows its own transfer chip instead of a dash");
-
-  clickPrepHeader(env, "transfers");
-  assert.equal(env.prepHeaders.transfers.getAttribute("aria-sort"), "ascending");
-  assert.equal(env.prepHeaders.item.getAttribute("aria-sort"), null, "only the active column keeps aria-sort");
-  assert.deepEqual(prepOrder(env), [
-    "Tritanium|30 Station X → Factory",
-    "Pyerite|20 Station X → Factory",
-    "Megacyte|5 Station X → Station A",
-    "Tritanium|70 Station Y → Factory",
-    "Nocxium|—",
-  ], "source then destination groups the shared Station X → Factory route across items; multi-source rows sort independently; no transfer is last");
-
-  clickPrepHeader(env, "transfers");
-  assert.equal(env.prepHeaders.transfers.getAttribute("aria-sort"), "descending");
-  assert.deepEqual(prepOrder(env), [
-    "Tritanium|70 Station Y → Factory",
-    "Megacyte|5 Station X → Station A",
-    "Tritanium|30 Station X → Factory",
-    "Pyerite|20 Station X → Factory",
-    "Nocxium|—",
-  ], "reversing keeps ties in server order and no transfer last");
-
-  // The multi-source Tritanium continuation row carries the site's raw sort
-  // values without reprinting the demand columns.
-  const tritY = env.prepBody.children[0];
-  assert.equal(tritY.querySelector('[data-pipeline-prep-cell="needed"]').textContent, "—");
-  assert.equal(tritY.querySelector('[data-pipeline-prep-cell="needed"]').getAttribute("data-sort"), "100");
+  assert.equal(env.prepHeaders.item.getAttribute("aria-sort"), null);
+  assert.equal(env.prepHeaders.transfers, undefined, "there is no From sort header");
+  assert.equal(env.prepBody.children[0].querySelector('[data-pipeline-prep-cell="status"]').textContent, "Transfer 100",
+    "the row shows its aggregate transfer condition");
 });
 
-test("Preparation every header sorts, numeric columns use raw values and continuation needs are not double counted", function () {
+test("Preparation every header sorts, numeric columns use raw values and text columns sort alphabetically", function () {
   const env = install({ view: "preparation" });
   assert.deepEqual(Object.keys(env.prepHeaders),
-    ["item", "transfers", "site", "needed", "stockhere", "stockelsewhere", "tobuy", "tomake", "status"],
-    "every table column has a sort header with From beside Item");
+    ["item", "site", "needed", "stockhere", "stockelsewhere", "tobuy", "tomake", "status"],
+    "every table column has a sort header with Consuming site beside Item");
 
   clickPrepHeader(env, "needed");
+  assert.equal(env.prepHeaders.needed.getAttribute("aria-sort"), "ascending");
+  assert.equal(env.prepHeaders.item.getAttribute("aria-sort"), null, "only the active column keeps aria-sort");
   assert.deepEqual(prepOrder(env), [
-    "Megacyte|5 Station X → Station A",
-    "Pyerite|20 Station X → Factory",
-    "Nocxium|—",
-    "Tritanium|30 Station X → Factory",
-    "Tritanium|70 Station Y → Factory",
-  ], "Needed sorts by raw number; the continuation row keeps the site's sort key and stays with its site");
+    "Megacyte|Station A",
+    "Pyerite|Factory",
+    "Nocxium|Factory",
+    "Tritanium|Factory",
+  ], "Needed sorts by raw number");
   clickPrepHeader(env, "needed");
+  assert.equal(env.prepHeaders.needed.getAttribute("aria-sort"), "descending");
   assert.deepEqual(prepOrder(env), [
-    "Tritanium|30 Station X → Factory",
-    "Tritanium|70 Station Y → Factory",
-    "Nocxium|—",
-    "Pyerite|20 Station X → Factory",
-    "Megacyte|5 Station X → Station A",
-  ], "descending reverses and keeps tied site rows in order");
+    "Tritanium|Factory",
+    "Nocxium|Factory",
+    "Pyerite|Factory",
+    "Megacyte|Station A",
+  ], "descending reverses the numeric order");
 
   clickPrepHeader(env, "stockelsewhere");
   assert.deepEqual(prepOrder(env), [
-    "Megacyte|5 Station X → Station A",
-    "Pyerite|20 Station X → Factory",
-    "Nocxium|—",
-    "Tritanium|30 Station X → Factory",
-    "Tritanium|70 Station Y → Factory",
+    "Megacyte|Station A",
+    "Pyerite|Factory",
+    "Nocxium|Factory",
+    "Tritanium|Factory",
   ], "Elsewhere / inbound uses the combined raw sort value");
   clickPrepHeader(env, "stockelsewhere");
   assert.deepEqual(prepOrder(env), [
-    "Tritanium|30 Station X → Factory",
-    "Tritanium|70 Station Y → Factory",
-    "Nocxium|—",
-    "Pyerite|20 Station X → Factory",
-    "Megacyte|5 Station X → Station A",
+    "Tritanium|Factory",
+    "Nocxium|Factory",
+    "Pyerite|Factory",
+    "Megacyte|Station A",
   ]);
 
   clickPrepHeader(env, "item");
   assert.equal(env.prepHeaders.item.getAttribute("aria-sort"), "ascending");
   assert.equal(env.prepHeaders.stockelsewhere.getAttribute("aria-sort"), null);
   assert.deepEqual(prepOrder(env), [
-    "Megacyte|5 Station X → Station A",
-    "Nocxium|—",
-    "Pyerite|20 Station X → Factory",
-    "Tritanium|30 Station X → Factory",
-    "Tritanium|70 Station Y → Factory",
-  ], "Item sorts alphabetically and keeps a split destination's rows together");
+    "Megacyte|Station A",
+    "Nocxium|Factory",
+    "Pyerite|Factory",
+    "Tritanium|Factory",
+  ], "Item sorts alphabetically");
 
-  for (const key of ["site", "stockhere", "tobuy", "tomake", "status"]) {
+  clickPrepHeader(env, "site");
+  assert.deepEqual(prepOrder(env), [
+    "Nocxium|Factory",
+    "Pyerite|Factory",
+    "Tritanium|Factory",
+    "Megacyte|Station A",
+  ], "Consuming site sorts alphabetically and ties keep the current row order");
+
+  for (const key of ["stockhere", "tobuy", "tomake", "status"]) {
     clickPrepHeader(env, key);
     assert.equal(env.prepHeaders[key].getAttribute("aria-sort"), "ascending", key + " header is clickable");
-    assert.equal(env.prepBody.children.length, 5, key + " sorting keeps every row");
+    assert.equal(env.prepBody.children.length, 4, key + " sorting keeps every row");
   }
 });
 
 test("Preparation sorting keeps filter visibility and the filter keeps sorted rows", function () {
   const env = install({ view: "preparation" });
-  const rows = env.prepRows;
-  clickPrepHeader(env, "transfers");
-  const continuation = rows.filter(function (row) {
-    return row.querySelector('[data-pipeline-prep-cell="transfers"]').textContent.indexOf("Station Y") >= 0;
+  clickPrepHeader(env, "needed");
+  const target = env.prepRows.filter(function (row) {
+    return row.querySelector('[data-pipeline-prep-cell="item"]').textContent === "Megacyte";
   })[0];
-  env.filter.value = "station y";
+  env.filter.value = "station a";
   dispatch(env.filter, "input");
-  assert.equal(continuation.hidden, false, "the sorted continuation row matches its route origin");
-  rows.forEach(function (row) {
-    if (row !== continuation) assert.equal(row.hidden, true, "other rows are filtered out");
+  assert.equal(target.hidden, false, "the sorted row matches its destination");
+  env.prepRows.forEach(function (row) {
+    if (row !== target) assert.equal(row.hidden, true, "other rows are filtered out");
   });
   env.filter.value = "nothing here";
   dispatch(env.filter, "input");
@@ -3574,7 +3533,7 @@ test("Preparation sorting keeps filter visibility and the filter keeps sorted ro
   env.filter.value = "";
   dispatch(env.filter, "input");
   assert.equal(env.panelNone.hidden, true);
-  assert.equal(prepOrder(env)[0], "Tritanium|30 Station X → Factory", "the sorted order survives clearing the filter");
+  assert.equal(prepOrder(env)[0], "Megacyte|Station A", "the sorted order survives clearing the filter");
 });
 
 test("Preparation is one compact table with mobile-reachable sort headers and the shared tooltip hook", function () {
@@ -3582,22 +3541,26 @@ test("Preparation is one compact table with mobile-reachable sort headers and th
   const css = fs.readFileSync(path.join(__dirname, "..", "static", "pipelines.css"), "utf8");
   const start = template.indexOf('id="pipeline-preparation"');
   const prep = template.slice(start, template.indexOf("</section>", start));
-  for (const heading of ["Item", "From", "Consuming site", "Needed", "Stock here", "Stock elsewhere / inbound", "To buy", "To make", "Status"]) {
+  for (const heading of ["Item", "Consuming site", "Needed", "Stock here", "Stock elsewhere / inbound", "To buy", "To make", "Status"]) {
     assert.ok(prep.includes(">" + heading + "</button>"), "Preparation renders the " + heading + " header button");
   }
   const itemAt = prep.indexOf('data-pipeline-prep-sort-col="item"');
-  const transfersAt = prep.indexOf('data-pipeline-prep-sort-col="transfers"');
   const siteAt = prep.indexOf('data-pipeline-prep-sort-col="site"');
-  assert.ok(itemAt >= 0 && transfersAt > itemAt && siteAt > transfersAt,
-    "From sits immediately after Item so both are visible together");
-  assert.equal((prep.match(/data-pipeline-prep-cell="transfers"/g) || []).length, 1,
-    "a row renders one physical route cell with no duplicated source or destination");
+  assert.ok(itemAt >= 0 && siteAt > itemAt,
+    "Consuming site sits immediately after Item");
+  assert.ok(!prep.includes('data-pipeline-prep-sort="transfers"') && !prep.includes('data-pipeline-prep-cell="transfers"'),
+    "Preparation has no From column");
   assert.equal((prep.match(/data-pipeline-prep-cell="item"/g) || []).length, 1,
     "a row renders one item cell");
-  for (const key of ["item", "transfers", "site", "needed", "stockhere", "stockelsewhere", "tobuy", "tomake", "status"]) {
+  for (const key of ["item", "site", "needed", "stockhere", "stockelsewhere", "tobuy", "tomake", "status"]) {
     assert.ok(prep.includes('data-pipeline-prep-sort="' + key + '"'), "the " + key + " header sorts");
     assert.ok(prep.includes('data-pipeline-prep-sort-col="' + key + '"'), "the " + key + " header carries aria-sort");
   }
+  for (const gone of ["$row.Primary", "$row.HasTransfer", "$row.Transfer", "$row.Sort", "is-continuation"]) {
+    assert.ok(!prep.includes(gone), "Preparation no longer uses " + gone);
+  }
+  assert.ok(!css.includes(".pipeline-prep-route") && !css.includes(".pipeline-prep-origin") && !css.includes("is-continuation"),
+    "route-only styling is gone");
   assert.ok(prep.includes('class="mk-table pipeline-preparation-table"') && prep.includes('data-cards="off"'),
     "Preparation is one table that opts out of responsive cards");
   assert.ok(prep.includes('data-pipeline-plan-tip-trigger') && prep.includes('pipeline-plan-tip-content'),
@@ -3609,7 +3572,7 @@ test("Preparation is one compact table with mobile-reachable sort headers and th
   }
   assert.ok(css.includes(".pipeline-preparation-scroll") && css.includes("overflow-x: auto") && css.includes("max-width: 100%"),
     "the table wrapper scrolls instead of widening the viewport");
-  assert.ok(css.includes(".tw.pipeline-preparation-scroll > table.pipeline-preparation-table { width: 100%; min-width: 46rem;"),
+  assert.ok(css.includes(".tw.pipeline-preparation-scroll > table.pipeline-preparation-table { width: 100%; min-width: 38rem;"),
     "a compact table keeps readable columns");
   assert.ok(css.includes("#main-content table.pipeline-preparation-table.cards-on { display: table;") &&
     css.includes("#main-content table.pipeline-preparation-table.cards-on > thead { display: table-header-group; }"),

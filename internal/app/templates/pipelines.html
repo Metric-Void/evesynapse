@@ -301,7 +301,7 @@
         <section class="l-panel pipeline-preparation" id="pipeline-preparation" data-pipeline-panel data-pipeline-filter-scope>
           <div class="pipeline-plan-head">
             <div><h3>Preparation</h3>
-              <p class="muted">What this job still needs at each consuming site: stock here and elsewhere, inbound future output, remaining buy or make, and shipments from their origins. A finished step can still need shipping. Hover or focus the elsewhere / inbound quantity for locations, ETAs and conversions.</p>
+              <p class="muted">What this job still needs at each consuming site: stock here and elsewhere, inbound future output, remaining buy or make, and shipments. A finished step can still need shipping. Hover or focus the elsewhere / inbound quantity for locations, ETAs and conversions.</p>
               {{if .SupplyNotes}}<ul class="pipeline-supply-notes" role="status">{{range .SupplyNotes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
             <label class="pipeline-filter"><span class="visually-hidden">Filter preparation</span>
               <input type="search" data-pipeline-filter="preparation" placeholder="Filter items" autocomplete="off"></label>
@@ -312,7 +312,6 @@
               <table class="mk-table pipeline-preparation-table" data-nosort data-cards="off">
                 <thead><tr>
                   <th scope="col" data-pipeline-prep-sort-col="item"><button type="button" class="pipeline-prep-sort" data-pipeline-prep-sort="item">Item</button></th>
-                  <th scope="col" data-pipeline-prep-sort-col="transfers"><button type="button" class="pipeline-prep-sort" data-pipeline-prep-sort="transfers">From</button></th>
                   <th scope="col" data-pipeline-prep-sort-col="site"><button type="button" class="pipeline-prep-sort" data-pipeline-prep-sort="site">Consuming site</button></th>
                   <th scope="col" class="pipeline-prep-num" data-pipeline-prep-sort-col="needed"><button type="button" class="pipeline-prep-sort" data-pipeline-prep-sort="needed">Needed</button></th>
                   <th scope="col" class="pipeline-prep-num" data-pipeline-prep-sort-col="stockhere"><button type="button" class="pipeline-prep-sort" data-pipeline-prep-sort="stockhere">Stock here</button></th>
@@ -322,13 +321,12 @@
                   <th scope="col" data-pipeline-prep-sort-col="status"><button type="button" class="pipeline-prep-sort" data-pipeline-prep-sort="status">Status</button></th>
                 </tr></thead>
                 <tbody>{{range $i, $row := .Preparation.Rows}}
-                  <tr class="pipeline-preparation-row{{if not $row.Primary}} is-continuation{{end}}" data-pipeline-prep-row data-search="{{$row.Search}}">
+                  <tr class="pipeline-preparation-row" data-pipeline-prep-row data-search="{{$row.Search}}">
                     <td class="pipeline-prep-name" data-pipeline-prep-cell="item" data-sort="{{$row.Name}}"><img src="https://images.evetech.net/types/{{$row.TypeID}}/icon?size=32" width="28" height="28" alt="" loading="lazy"> <span class="pipeline-line-name">{{$row.Name}}</span></td>
-                    <td class="pipeline-prep-route" data-pipeline-prep-cell="transfers"{{if $row.HasTransfer}} data-sort-source="{{$row.Transfer.From}}" data-sort-destination="{{$row.Transfer.To}}"{{end}}>{{if $row.HasTransfer}}<span class="pipeline-prep-origin"{{if $row.Transfer.Title}} title="{{$row.Transfer.Title}}"{{end}}>{{$row.Transfer.From}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
                     <td class="pipeline-prep-site-cell" data-pipeline-prep-cell="site" data-sort="{{$row.SiteName}}{{if $row.Consumer}} {{$row.Consumer}}{{end}}"><strong>{{$row.SiteName}}</strong></td>
-                    <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="needed" data-sort="{{$row.SortRequested}}">{{if $row.Primary}}{{battleNum $row.Requested}}{{else}}<span class="muted">—</span>{{end}}</td>
-                    <td class="pipeline-prep-num" data-pipeline-prep-cell="stockhere" data-sort="{{$row.SortStockHere}}">{{if $row.Primary}}{{battleNum $row.StockHere}}{{else}}<span class="muted">—</span>{{end}}</td>
-                    <td class="pipeline-prep-num pipeline-prep-stock-cell" data-pipeline-prep-cell="stockelsewhere" data-sort="{{$row.SortCombined}}">{{if $row.Primary}}{{if or $row.StockElsewhere $row.InboundTotal}}<button type="button" class="pipeline-plan-stock pipeline-prep-stock" data-pipeline-plan-tip-trigger aria-describedby="pipeline-prep-stock-tip-{{$i}}" aria-label="Stock elsewhere {{battleNum $row.StockElsewhere}}, inbound {{battleNum $row.InboundTotal}} for {{$row.Name}} at {{$row.SiteName}} · show locations and inbound">{{battleNum $row.StockElsewhere}} / {{battleNum $row.InboundTotal}}</button><div class="pipeline-plan-tip-content" id="pipeline-prep-stock-tip-{{$i}}" hidden>
+                    <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="needed" data-sort="{{$row.Requested}}">{{battleNum $row.Requested}}</td>
+                    <td class="pipeline-prep-num" data-pipeline-prep-cell="stockhere" data-sort="{{$row.StockHere}}">{{battleNum $row.StockHere}}</td>
+                    <td class="pipeline-prep-num pipeline-prep-stock-cell" data-pipeline-prep-cell="stockelsewhere" data-sort="{{$row.Combined}}">{{if or $row.StockElsewhere $row.InboundTotal}}<button type="button" class="pipeline-plan-stock pipeline-prep-stock" data-pipeline-plan-tip-trigger aria-describedby="pipeline-prep-stock-tip-{{$i}}" aria-label="Stock elsewhere {{battleNum $row.StockElsewhere}}, inbound {{battleNum $row.InboundTotal}} for {{$row.Name}} at {{$row.SiteName}} · show locations and inbound">{{battleNum $row.StockElsewhere}} / {{battleNum $row.InboundTotal}}</button><div class="pipeline-plan-tip-content" id="pipeline-prep-stock-tip-{{$i}}" hidden>
                         <strong class="pipeline-plan-tip-title">{{$row.Name}} at {{$row.SiteName}}</strong>
                         <span class="pipeline-plan-stock-breakdown">
                           <span class="pipeline-plan-stock-heading">Stock elsewhere · {{battleNum $row.StockElsewhere}}</span>
@@ -336,10 +334,10 @@
                           <span class="pipeline-plan-stock-heading">Inbound · {{battleNum $row.InboundTotal}}</span>
                           {{if $row.Inbound}}<ul class="pipeline-prep-inbound-list" aria-label="Inbound by source, ETA and conversion">{{range $row.Inbound}}<li><span class="pipeline-step-qty">{{battleNum .Quantity}}</span> <span>{{.Reason}}</span>{{if .Source}}<small>from {{.Source}}</small>{{end}}{{if .Status}}<small>{{.Status}}</small>{{end}}{{if .Timing}}<small>{{.Timing}}</small>{{end}}{{if .Conversion}}<small>{{.Conversion}}</small>{{end}}{{if .Detail}}<small>{{.Detail}}</small>{{end}}</li>{{end}}</ul>{{else if $row.AllocatedIncoming}}<ul class="pipeline-plan-stock-list"><li><span>Future delivery</span> <span class="pipeline-step-qty">{{battleNum $row.AllocatedIncoming}}</span></li></ul>{{else}}<p class="muted">None</p>{{end}}
                         </span>
-                      </div>{{else}}<span class="muted">0 / 0</span>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
-                    <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="tobuy" data-sort="{{$row.SortToBuy}}">{{if $row.Primary}}{{if $row.ToBuy}}{{battleNum $row.ToBuy}}{{else}}<span class="muted">—</span>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
-                    <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="tomake" data-sort="{{$row.SortToMake}}">{{if $row.Primary}}{{if $row.ToMake}}{{battleNum $row.ToMake}}{{else}}<span class="muted">—</span>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
-                    <td class="pipeline-prep-status" data-pipeline-prep-cell="status"{{if $row.SortStatus}} data-sort="{{$row.SortStatus}}"{{end}}>{{if $row.Conditions}}{{range $row.Conditions}}<span class="pipeline-badge {{$row.ConditionTone .}}">{{.}}</span> {{end}}{{else if not $row.Primary}}<span class="muted">—</span>{{end}}</td>
+                      </div>{{else}}<span class="muted">0 / 0</span>{{end}}</td>
+                    <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="tobuy" data-sort="{{$row.ToBuy}}">{{if $row.ToBuy}}{{battleNum $row.ToBuy}}{{else}}<span class="muted">—</span>{{end}}</td>
+                    <td class="pipeline-line-runs pipeline-prep-num" data-pipeline-prep-cell="tomake" data-sort="{{$row.ToMake}}">{{if $row.ToMake}}{{battleNum $row.ToMake}}{{else}}<span class="muted">—</span>{{end}}</td>
+                    <td class="pipeline-prep-status" data-pipeline-prep-cell="status"{{if $row.Status}} data-sort="{{$row.Status}}"{{end}}>{{if $row.Conditions}}{{range $row.Conditions}}<span class="pipeline-badge {{$row.ConditionTone .}}">{{.}}</span> {{end}}{{end}}</td>
                   </tr>{{end}}</tbody>
               </table>
             </div>
@@ -847,12 +845,12 @@
     <li><span class="pipeline-tone-swatch" data-pipeline-tone="finished-fits" aria-hidden="true"></span>Grey: finished, no remaining runs</li>
     <li><span class="pipeline-tone-swatch" data-pipeline-tone="finished-short" aria-hidden="true"></span>Red: finished, runs remaining</li>
     <li><span class="pipeline-tone-swatch" data-pipeline-tone="fits" aria-hidden="true"></span>Green: covered, no remaining runs</li>
-    <li><span class="pipeline-tone-swatch" data-pipeline-tone="started-short" aria-hidden="true"></span>Blue: started, runs remaining</li>
+    <li><span class="pipeline-tone-swatch" data-pipeline-tone="started-short" aria-hidden="true"></span>Blue: started, runs remaining or stock short with incoming coverage</li>
     <li><span class="pipeline-tone-swatch" data-pipeline-tone="startable-all" aria-hidden="true"></span>Yellow: can start all runs</li>
     <li><span class="pipeline-tone-swatch" data-pipeline-tone="startable-split" aria-hidden="true"></span>Orange: at least one full split</li>
     <li><span class="pipeline-tone-swatch" data-pipeline-tone="neutral" aria-hidden="true"></span>Neutral: unknown or no complete split</li>
   </ul>
-  <p class="muted pipeline-tone-note">Row colors follow the Runs column: remaining live runs after selected stock, incoming output and covered parents in queue order. Grey finished and green covered rows have no runs left, but that does not mean the products are physically on hand. Finished rows with runs remaining are red, started rows are blue, and other unfinished rows use physical hangar startability. Each step's shared ingredients are counted independently for startability.</p>
+  <p class="muted pipeline-tone-note">Row colors follow the Runs column: remaining live runs after selected stock, incoming output and covered parents in queue order. Grey finished and green covered rows have no runs left, but that does not mean the products are physically on hand. Finished rows with runs remaining are red. Started rows with runs remaining, or with current supply short and covered by incoming output, are blue; started rows already covered by stock are green. Other unfinished rows use physical hangar startability. Each step's shared ingredients are counted independently for startability.</p>
 </details>
 <div class="tw"><table class="mk-table pipeline-lines" data-nosort>
   <thead><tr><th>Step</th><th>Runs</th><th>Stock</th><th>Time</th><th>Site</th><th>Status</th><th class="pipeline-line-progress">Progress</th></tr></thead>

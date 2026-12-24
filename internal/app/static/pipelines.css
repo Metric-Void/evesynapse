@@ -675,19 +675,17 @@
 .pipeline-purchase-breakdown { margin-top: 0; }
 
 /* --- Step 10 Preparation consolidated table --------------------
-   One compact table lists every needed item at its consuming site and
-   each physical source route as its own row. From shows only the
-   origin; the destination appears only in Consuming site, and each
-   route's transfer or future shipment quantity is its own Status chip.
-   The wrapper scrolls on narrow screens so headers stay reachable
+   One compact table lists every needed item once per consuming site,
+   with aggregate transfer quantities and conditions shown as Status
+   chips. The wrapper scrolls on narrow screens so headers stay reachable
    without widening the page; sort buttons expose aria-sort and never
    shift the column while the arrow slot is reserved. */
 .pipeline-preparation { min-width: 0; }
 .pipeline-preparation-scroll { margin-top: .6rem; max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
-.tw.pipeline-preparation-scroll > table.pipeline-preparation-table { width: 100%; min-width: 46rem; max-width: none; margin: 0; font-size: var(--fs-xs); }
+.tw.pipeline-preparation-scroll > table.pipeline-preparation-table { width: 100%; min-width: 38rem; max-width: none; margin: 0; font-size: var(--fs-xs); }
 /* The framework switches wide tables to cards unless data-cards="off";
    keep this table a real table even if a stale class is present. */
-#main-content table.pipeline-preparation-table.cards-on { display: table; width: 100%; min-width: 46rem; }
+#main-content table.pipeline-preparation-table.cards-on { display: table; width: 100%; min-width: 38rem; }
 #main-content table.pipeline-preparation-table.cards-on > thead { display: table-header-group; }
 #main-content table.pipeline-preparation-table.cards-on > tbody { display: table-row-group; }
 #main-content table.pipeline-preparation-table.cards-on > tbody > tr { display: table-row; }
@@ -708,7 +706,7 @@
 .pipeline-preparation-row[hidden] { display: none; }
 .pipeline-prep-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pipeline-prep-name { min-width: 7rem; }
-.pipeline-prep-site-cell, .pipeline-prep-route { min-width: 6.5rem; }
+.pipeline-prep-site-cell { min-width: 6.5rem; }
 .pipeline-prep-status { min-width: 6rem; }
 .pipeline-prep-status .pipeline-badge { border-color: color-mix(in srgb, var(--prep-tone, var(--border, #454b55)) 55%, var(--border, #454b55)); background: color-mix(in srgb, var(--prep-tone, transparent) 13%, var(--panel, #151312)); color: color-mix(in srgb, var(--prep-tone, var(--muted, #bfa585)) 62%, var(--text, #faf4e8)); }
 .pipeline-prep-status .pipeline-badge.is-transfer { --prep-tone: #4ea1ff; }
@@ -717,16 +715,13 @@
 .pipeline-prep-status .pipeline-badge.is-shortage { --prep-tone: var(--unverified, #fb923c); }
 .pipeline-prep-status .pipeline-badge.is-unknown { --prep-tone: var(--muted, #bfa585); }
 .pipeline-prep-status .pipeline-badge.is-neutral { --prep-tone: var(--muted-2, #cdb99c); }
-.pipeline-prep-origin { display: inline-block; max-width: 16rem; overflow-wrap: anywhere; }
-.pipeline-prep-origin[title] { cursor: help; }
 .pipeline-prep-stock { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pipeline-prep-inbound-list { margin: .15rem 0 0; padding: 0; list-style: none; display: grid; gap: .25rem; }
 .pipeline-prep-inbound-list li { display: grid; gap: .05rem; min-width: 0; overflow-wrap: anywhere; }
 .pipeline-prep-inbound-list li + li { padding-top: .25rem; border-top: 1px dashed var(--border, #454b55); }
 .pipeline-prep-inbound-list small { display: block; margin-top: 0; opacity: .75; }
-.pipeline-preparation-row.is-continuation .pipeline-prep-name { color: var(--muted); }
 @container page (max-width: 700px) {
-  .pipeline-preparation-table { min-width: 46rem; }
+  .pipeline-preparation-table { min-width: 38rem; }
   .pipeline-prep-sort { min-height: 1.75rem; }
 }
 .pipeline-branch[hidden] { display: none; }

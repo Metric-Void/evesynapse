@@ -394,6 +394,12 @@ func applyQueuePlanData(lines []lineView, projection *pipeline.JobProjection,
 				line.PlanTone, line.PlanToneText = "finished-fits", "Finished · no remaining runs"
 			case line.Status == "finished":
 				line.PlanTone, line.PlanToneText = "finished-short", "Finished · runs remaining"
+			case line.Status == "started" && line.Covered && line.AllocatedIncoming > 0 && line.AllocatedHangar < line.Requested:
+				// A started row whose physical stock is short but whose
+				// remaining demand is covered by unfinished incoming output
+				// stays blue; it only turns green when stock already covers
+				// the whole demand.
+				line.PlanTone, line.PlanToneText = "started-short", "Started · supply short"
 			case line.Covered:
 				line.PlanTone, line.PlanToneText = "fits", "Covered · no remaining runs"
 			case line.Status == "started":

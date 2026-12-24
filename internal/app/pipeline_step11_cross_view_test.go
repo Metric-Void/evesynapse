@@ -768,7 +768,7 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	step10WantContains(t, "raw Preparation markup", rawRow.Raw,
 		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11RawIncoming),
 		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11RawStockRemote),
-		`data-pipeline-plan-tip-trigger`, `data-pipeline-prep-cell="transfers"`)
+		`data-pipeline-plan-tip-trigger`, `data-pipeline-prep-cell="stockelsewhere"`)
 
 	sharedRows := step11PrepRowsForItem(t, preparation, "Shared Test Module")
 	if len(sharedRows) != 1 {
@@ -806,7 +806,7 @@ func TestPipelineStep11CrossViewSharedConsumersTooltipAndProgress(t *testing.T) 
 	step10WantContains(t, "shared Preparation markup", sharedRow.Raw,
 		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11SharedIncoming),
 		fmt.Sprintf(`<span class="pipeline-step-qty">%d</span>`, step11SharedStock),
-		`data-pipeline-plan-tip-trigger`, `data-pipeline-prep-cell="transfers"`)
+		`data-pipeline-plan-tip-trigger`, `data-pipeline-prep-cell="stockelsewhere"`)
 
 	if calls := transport.calls.Load(); calls != 0 {
 		t.Fatalf("Step 11 cross-view test made %d outbound ESI calls", calls)

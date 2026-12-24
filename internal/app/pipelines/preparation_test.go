@@ -84,6 +84,15 @@ func TestPreparationTwoConsumersShareRemoteLotAsOneShipment(t *testing.T) {
 	if !strings.Contains(site.Status, "Transfer 100") || strings.Contains(site.Status, "Ready") {
 		t.Fatalf("shared-lot status = %q", site.Status)
 	}
+	if len(view.Rows) != 1 {
+		t.Fatalf("shared-lot preparation rows = %+v, want one row for item/site", view.Rows)
+	}
+	row := view.Rows[0]
+	if row.TypeID != 34 || row.SiteName != "Factory" || row.Requested != 100 ||
+		row.StockElsewhere != 100 || row.Status != "Transfer 100" ||
+		strings.Join(row.Conditions, "|") != "Transfer 100" {
+		t.Fatalf("shared-lot row = %+v", row)
+	}
 }
 
 func TestPreparationSiteMoveRemovesTransferButKeepsRequirement(t *testing.T) {
@@ -227,14 +236,13 @@ func TestStep10PreparationTemplateItemSiteDrillDownConcurrentAndConversion(t *te
 		`data-pipeline-prep-sort="item"`, `data-pipeline-prep-sort="site"`,
 		`data-pipeline-prep-sort="needed"`, `data-pipeline-prep-sort="stockhere"`,
 		`data-pipeline-prep-sort="stockelsewhere"`, `data-pipeline-prep-sort="tobuy"`,
-		`data-pipeline-prep-sort="tomake"`, `data-pipeline-prep-sort="transfers"`,
+		`data-pipeline-prep-sort="tomake"`,
 		`data-pipeline-prep-sort="status"`,
 		"Tritanium", "Factory", "Station X", "Stock here", "Stock elsewhere / inbound",
 		"25 / 30", "Stock elsewhere · 25", "Inbound · 30",
 		`data-pipeline-plan-tip-trigger`, `pipeline-plan-tip-content`,
 		"Shortage: buy 45", "Transfer 25", "Future delivery 30",
 		"processed stock", "scrap", "50 raw", "2026-12-21 10:00 UTC", "active",
-		`data-sort-source="Station X"`, `data-sort-destination="Factory"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("preparation template missing %q", want)
@@ -244,6 +252,9 @@ func TestStep10PreparationTemplateItemSiteDrillDownConcurrentAndConversion(t *te
 		"#55", "installer 7", "job #9", "JobID",
 		"pipeline-prep-item", "pipeline-prep-items",
 		"Earlier jobs", "Earlier Smelting", `href="/industry/pipelines/?job=9&amp;view=preparation"`,
+		`data-pipeline-prep-sort="transfers"`, `data-pipeline-prep-sort-col="transfers"`,
+		`data-pipeline-prep-cell="transfers"`, `pipeline-prep-route`,
+		`data-sort-source=`, `data-sort-destination=`, `>From</button>`,
 	} {
 		if strings.Contains(html, gone) {
 			t.Fatalf("preparation template still renders %q", gone)
@@ -272,7 +283,7 @@ func TestStep10PreparationTemplateItemSiteDrillDownConcurrentAndConversion(t *te
 	}
 }
 
-func TestPreparationRowsSplitMultiSourceDestinationWithoutRepeatingNeeds(t *testing.T) {
+func TestPreparationMultiSourceDestinationSumsTransfersBySupplyKind(t *testing.T) {
 	steps := []stepView{
 		{Step: pipeline.Step{Key: "target:1", TargetID: 1, ProductID: 587, Root: true, Kind: "blueprint", Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Rifter", DisplayName: "Rifter"},
 		{Step: pipeline.Step{Key: "target:2", TargetID: 2, ProductID: 11400, Root: true, Kind: "blueprint", Site: pipeline.Site{ID: 777, Name: "Factory"}}, Name: "Jaguar", DisplayName: "Jaguar"},
@@ -291,29 +302,29 @@ func TestPreparationRowsSplitMultiSourceDestinationWithoutRepeatingNeeds(t *test
 				}}},
 		},
 		Reservations: []pipeline.QueueReservation{
-			// Two physical origins feed the same Tritanium site.
-			{ConsumerKey: "target:1", TypeID: 34, Quantity: 30, SourceKind: pipeline.Hangar,
+			// Two physical origins with equal quantities feed the same Tritanium site.
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 50, SourceKind: pipeline.Hangar,
 				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
 				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 2},
-			{ConsumerKey: "target:1", TypeID: 34, Quantity: 70, SourceKind: pipeline.Hangar,
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 50, SourceKind: pipeline.Hangar,
 				SourceLocationID: 999, SourceSiteID: 999, DestinationSiteID: 777, DestinationLocationID: 777,
 				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 2},
-			// Pyerite shares the Station X -> Factory route.
+			// Pyerite shares the Station X source.
 			{ConsumerKey: "target:2", TypeID: 35, Quantity: 20, SourceKind: pipeline.Hangar,
 				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
 				NeedsShipping: true, OwnerKind: "character", OwnerID: 1, DivisionID: 2},
 		},
 		PoolBalances: []pipeline.QueuePoolBalance{
-			{TypeID: 34, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 30, UsedByJob: 30},
-			{TypeID: 34, LocationID: 999, Kind: pipeline.Hangar, InitialQuantity: 70, UsedByJob: 70},
+			{TypeID: 34, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 50, UsedByJob: 50},
+			{TypeID: 34, LocationID: 999, Kind: pipeline.Hangar, InitialQuantity: 50, UsedByJob: 50},
 			{TypeID: 35, LocationID: 888, Kind: pipeline.Hangar, InitialQuantity: 20, UsedByJob: 20},
 		},
 	}
 	names := map[int64]string{34: "Tritanium", 35: "Pyerite", 587: "Rifter", 11400: "Jaguar"}
 	locations := map[int64]string{777: "Factory", 888: "Station X", 999: "Station Y"}
 	prep := buildPreparationView(steps, projection, names, locations)
-	if len(prep.Rows) != 3 {
-		t.Fatalf("synthetic multi-source preparation rows = %+v, want 3", prep.Rows)
+	if len(prep.Rows) != 2 {
+		t.Fatalf("synthetic multi-source preparation rows = %+v, want 2 (one per item/site)", prep.Rows)
 	}
 	var tritRows, pyeriteRows []preparationRowView
 	for _, row := range prep.Rows {
@@ -324,103 +335,97 @@ func TestPreparationRowsSplitMultiSourceDestinationWithoutRepeatingNeeds(t *test
 			pyeriteRows = append(pyeriteRows, row)
 		}
 	}
-	if len(tritRows) != 2 || len(pyeriteRows) != 1 {
+	if len(tritRows) != 1 || len(pyeriteRows) != 1 {
 		t.Fatalf("synthetic rows by item: Tritanium=%d Pyerite=%d", len(tritRows), len(pyeriteRows))
 	}
-	tritPrimary, tritContinuation := tritRows[0], tritRows[1]
-	if !tritPrimary.Primary || tritContinuation.Primary {
-		t.Fatalf("multi-source primary flags = %v / %v", tritPrimary.Primary, tritContinuation.Primary)
+	trit, pyerite := tritRows[0], pyeriteRows[0]
+	if trit.Requested != 100 || trit.StockElsewhere != 100 ||
+		trit.Combined != 100 || trit.InboundTotal != 0 ||
+		trit.ToBuy != 0 || trit.ToMake != 0 || len(trit.Inbound) != 0 {
+		t.Fatalf("multi-source destination demand/stock = %+v", trit)
 	}
-	if tritPrimary.Transfer.From != "Station X" || tritPrimary.Transfer.Quantity != 30 ||
-		tritContinuation.Transfer.From != "Station Y" || tritContinuation.Transfer.Quantity != 70 {
-		t.Fatalf("multi-source routes = %+v / %+v", tritPrimary.Transfer, tritContinuation.Transfer)
+	if strings.Join(trit.Conditions, "|") != "Transfer 100" || trit.Status != "Transfer 100" {
+		t.Fatalf("multi-source summed chips = %q conditions=%q", trit.Status, trit.Conditions)
 	}
-	if strings.Join(tritPrimary.Conditions, "|") != "Transfer 30" || tritPrimary.Status != "Transfer 30" ||
-		strings.Join(tritContinuation.Conditions, "|") != "Transfer 70" || tritContinuation.Status != "Transfer 70" {
-		t.Fatalf("multi-source chips = %q / %q", tritPrimary.Status, tritContinuation.Status)
+	if len(trit.StockElsewhereAt) != 2 ||
+		trit.StockElsewhereAt[0] != (stockLocationView{Location: "Station X", Quantity: 50}) ||
+		trit.StockElsewhereAt[1] != (stockLocationView{Location: "Station Y", Quantity: 50}) {
+		t.Fatalf("multi-source elsewhere locations = %+v", trit.StockElsewhereAt)
 	}
-	// The site demand is carried once, not repeated on each source route, and
-	// the physical transfer quantities still total the full remote lot.
-	if tritPrimary.Requested != 100 || tritPrimary.StockElsewhere != 100 ||
-		tritPrimary.Combined != 100 || tritPrimary.InboundTotal != 0 ||
-		tritPrimary.ToBuy != 0 || tritPrimary.ToMake != 0 {
-		t.Fatalf("multi-source primary demand/stock = %+v", tritPrimary)
-	}
-	if tritContinuation.Requested != 0 || tritContinuation.StockHere != 0 ||
-		tritContinuation.StockElsewhere != 0 || tritContinuation.Combined != 0 ||
-		tritContinuation.ToBuy != 0 || tritContinuation.ToMake != 0 ||
-		len(tritContinuation.StockElsewhereAt) != 0 || len(tritContinuation.Inbound) != 0 ||
-		tritContinuation.Search == "" {
-		t.Fatalf("multi-source continuation repeated site demand: %+v", tritContinuation)
-	}
-	if tritContinuation.SortRequested != 100 || tritContinuation.SortCombined != 100 {
-		t.Fatalf("multi-source continuation sort keys = %+v", tritContinuation)
-	}
-	if len(tritPrimary.StockElsewhereAt) != 2 ||
-		tritPrimary.StockElsewhereAt[0] != (stockLocationView{Location: "Station X", Quantity: 30}) ||
-		tritPrimary.StockElsewhereAt[1] != (stockLocationView{Location: "Station Y", Quantity: 70}) {
-		t.Fatalf("multi-source elsewhere locations = %+v", tritPrimary.StockElsewhereAt)
+	if pyerite.Requested != 20 || pyerite.StockElsewhere != 20 ||
+		strings.Join(pyerite.Conditions, "|") != "Transfer 20" || pyerite.Status != "Transfer 20" {
+		t.Fatalf("shared-source Pyerite row = %+v", pyerite)
 	}
 	var summedNeeds int64
 	for _, row := range prep.Rows {
 		summedNeeds += row.Requested
 	}
 	if summedNeeds != 120 {
-		t.Fatalf("Preparation row needs sum = %d, want 120 (Tritanium 100 once + Pyerite 20)", summedNeeds)
-	}
-	if tritPrimary.Transfer.Quantity+tritContinuation.Transfer.Quantity != 100 {
-		t.Fatalf("multi-source transfer total = %d, want 100", tritPrimary.Transfer.Quantity+tritContinuation.Transfer.Quantity)
-	}
-	if pyeriteRows[0].Transfer.From != "Station X" || pyeriteRows[0].Transfer.To != "Factory" ||
-		pyeriteRows[0].Transfer.Quantity != 20 || pyeriteRows[0].Requested != 20 {
-		t.Fatalf("shared-route Pyerite row = %+v", pyeriteRows[0])
+		t.Fatalf("Preparation row needs sum = %d, want 120 (Tritanium 100 + Pyerite 20)", summedNeeds)
 	}
 	for _, item := range prep.Items {
-		if item.TypeID == 34 && (item.Requested != 100 || item.TransferQuantity != 100) {
-			t.Fatalf("multi-source item totals inflated = %+v", item)
+		if item.TypeID != 34 {
+			continue
+		}
+		if item.Requested != 100 || item.TransferQuantity != 100 || len(item.Sites) != 1 ||
+			len(item.Sites[0].Transfers) != 2 {
+			t.Fatalf("multi-source item totals/site allocation = %+v", item)
+		}
+		if strings.Join(item.Sites[0].Conditions, "|") != "Transfer 100" {
+			t.Fatalf("multi-source site conditions = %q", item.Sites[0].Conditions)
 		}
 	}
 
-	raw, err := os.ReadFile("../templates/pipelines.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := template.Must(template.New("pipelines").Funcs(template.FuncMap{
-		"battleNum":   func(v int64) string { return strconv.FormatInt(v, 10) },
-		"geo":         func(prefix string, v int) string { return prefix },
-		"sectiontabs": func(any) template.HTML { return "" },
-	}).Parse(string(raw)))
-	v := &view{
-		View: "preparation", Revision: 4,
-		Selected:    pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Queue job", Mode: "build_new"}},
-		Preparation: prep,
-	}
-	var out strings.Builder
-	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
-		t.Fatal(err)
-	}
-	html := out.String()
-	// The continuation route row leaves the site demand cells blank, so the
-	// rendered table totals each need once, while retaining its own route.
-	if got := strings.Count(html, `data-pipeline-prep-cell="needed" data-sort="100">100<`); got != 1 {
-		t.Fatalf("Tritanium need 100 rendered %d times, want once", got)
-	}
-	for _, fragment := range []string{
-		`class="pipeline-preparation-row is-continuation"`,
-		`data-sort-source="Station Y" data-sort-destination="Factory"`,
-		`data-sort-source="Station X" data-sort-destination="Factory"`,
+	html := renderPreparationHTML(t, prep, "Multi-source destination")
+	for _, gone := range []string{
+		`is-continuation`, `data-pipeline-prep-sort="transfers"`,
+		`data-pipeline-prep-sort-col="transfers"`, `data-pipeline-prep-cell="transfers"`,
+		`pipeline-prep-route`, `data-sort-source=`, `data-sort-destination=`, `>From</button>`,
 	} {
-		if !strings.Contains(html, fragment) {
-			t.Fatalf("multi-source template missing %q", fragment)
+		if strings.Contains(html, gone) {
+			t.Fatalf("multi-source template still renders %q", gone)
 		}
 	}
-	// Station X -> Factory appears for both Tritanium and Pyerite.
-	if got := strings.Count(html, `data-sort-source="Station X" data-sort-destination="Factory"`); got != 2 {
-		t.Fatalf("shared route rows = %d, want 2 (Tritanium and Pyerite)", got)
+	rows := preparationRenderedRows(t, html)
+	if len(rows) != 2 {
+		t.Fatalf("rendered multi-source rows = %d, want 2", len(rows))
+	}
+	var tritRow, pyeriteRow string
+	for _, row := range rows {
+		switch {
+		case strings.Contains(row, ">Tritanium<"):
+			tritRow = row
+		case strings.Contains(row, ">Pyerite<"):
+			pyeriteRow = row
+		}
+	}
+	if tritRow == "" || pyeriteRow == "" {
+		t.Fatalf("rendered multi-source rows missing items: %d rows", len(rows))
+	}
+	if got := preparationRenderedCell(t, tritRow, "needed"); got != "100" {
+		t.Fatalf("Tritanium needed cell = %q, want 100 once", got)
+	}
+	if got := preparationRenderedCell(t, pyeriteRow, "needed"); got != "20" {
+		t.Fatalf("Pyerite needed cell = %q, want 20 once", got)
+	}
+	if got := preparationRenderedCell(t, tritRow, "status"); got != `<span class="pipeline-badge is-transfer">Transfer 100</span>` {
+		t.Fatalf("Tritanium status cell = %q, want summed Transfer 100", got)
+	}
+	if got := preparationRenderedCell(t, pyeriteRow, "status"); got != `<span class="pipeline-badge is-transfer">Transfer 20</span>` {
+		t.Fatalf("Pyerite status cell = %q, want Transfer 20", got)
+	}
+	if got := preparationRenderedCell(t, tritRow, "stockelsewhere"); !strings.Contains(got, "100 / 0") ||
+		!strings.Contains(got, "Stock elsewhere · 100") ||
+		!strings.Contains(got, ">Station X<") || !strings.Contains(got, ">Station Y<") {
+		t.Fatalf("Tritanium stock elsewhere tooltip = %q, want both origins", got)
+	}
+	if got := preparationRenderedCell(t, pyeriteRow, "stockelsewhere"); !strings.Contains(got, "Stock elsewhere · 20") ||
+		!strings.Contains(got, ">Station X<") {
+		t.Fatalf("Pyerite stock elsewhere tooltip = %q", got)
 	}
 }
 
-func TestPreparationMultiSourceRowsKeepOnlyOwnTransferChip(t *testing.T) {
+func TestPreparationMultiSourceRowsSumTransferBySupplyKind(t *testing.T) {
 	steps := preparationTestSteps()[:1]
 	projection := &pipeline.JobProjection{
 		Bought: []pipeline.BoughtQuantities{{
@@ -446,66 +451,58 @@ func TestPreparationMultiSourceRowsKeepOnlyOwnTransferChip(t *testing.T) {
 	names := map[int64]string{11399: "Morphite", 587: "Rifter"}
 	locations := map[int64]string{777: "Factory", 888: "Station X", 999: "Station Y"}
 	prep := buildPreparationView(steps, projection, names, locations)
-	if len(prep.Rows) != 2 {
-		t.Fatalf("multi-source preparation rows = %+v, want 2", prep.Rows)
+	if len(prep.Rows) != 1 {
+		t.Fatalf("multi-source preparation rows = %+v, want 1", prep.Rows)
 	}
-	first, second := prep.Rows[0], prep.Rows[1]
-	if first.Transfer.Quantity != 1 || first.Transfer.From != "Station X" ||
-		second.Transfer.Quantity != 454 || second.Transfer.From != "Station Y" {
-		t.Fatalf("multi-source routes = %+v / %+v", first.Transfer, second.Transfer)
+	row := prep.Rows[0]
+	if row.Requested != 456 || row.ToBuy != 1 || row.StockElsewhere != 455 || row.StockHere != 0 {
+		t.Fatalf("multi-source destination totals = %+v", row)
 	}
-	// Group totals remain on the primary row while each source route owns
-	// only its own transfer chip; site-wide shortage text stays primary.
-	if first.Requested != 456 || first.ToBuy != 1 || !first.Primary ||
-		second.Requested != 0 || second.ToBuy != 0 || second.Primary {
-		t.Fatalf("multi-source totals = %+v / %+v", first, second)
+	// Site demand and the transfer total each appear once; the two source
+	// quantities are summed rather than split across rows.
+	if strings.Join(row.Conditions, "|") != "Shortage: buy 1|Transfer 455" ||
+		row.Status != "Shortage: buy 1 · Transfer 455" {
+		t.Fatalf("multi-source row status = %q conditions=%q", row.Status, row.Conditions)
 	}
-	if strings.Join(first.Conditions, "|") != "Shortage: buy 1|Transfer 1" ||
-		first.Status != "Shortage: buy 1 · Transfer 1" {
-		t.Fatalf("primary row status = %q conditions=%q", first.Status, first.Conditions)
+	if len(row.StockElsewhereAt) != 2 ||
+		row.StockElsewhereAt[0] != (stockLocationView{Location: "Station X", Quantity: 1}) ||
+		row.StockElsewhereAt[1] != (stockLocationView{Location: "Station Y", Quantity: 454}) {
+		t.Fatalf("multi-source elsewhere locations = %+v", row.StockElsewhereAt)
 	}
-	if strings.Join(second.Conditions, "|") != "Transfer 454" || second.Status != "Transfer 454" {
-		t.Fatalf("continuation row status = %q conditions=%q", second.Status, second.Conditions)
+	for _, want := range []string{"Shortage: buy 1", "Transfer 455", "Station X", "Station Y"} {
+		if !strings.Contains(row.Search, want) {
+			t.Fatalf("multi-source row filter = %q missing %q", row.Search, want)
+		}
 	}
-	if !strings.Contains(second.Search, "Shortage: buy 1") || !strings.Contains(second.Search, "Transfer 454") {
-		t.Fatalf("continuation row filter terms = %q, want site-wide shortage and own route", second.Search)
+	// Route-only details such as source/owner text are no longer filter terms.
+	for _, gone := range []string{"pending", "pilot", "division 1", "available now"} {
+		if strings.Contains(row.Search, gone) {
+			t.Fatalf("multi-source row filter %q still contains route-only detail %q", row.Search, gone)
+		}
+	}
+	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 ||
+		len(prep.Items[0].Sites[0].Transfers) != 2 {
+		t.Fatalf("multi-source internal site allocation = %+v", prep.Items)
+	}
+	if strings.Join(prep.Items[0].Sites[0].Conditions, "|") != "Shortage: buy 1|Transfer 455" {
+		t.Fatalf("multi-source site conditions = %q", prep.Items[0].Sites[0].Conditions)
 	}
 
-	raw, err := os.ReadFile("../templates/pipelines.html")
-	if err != nil {
-		t.Fatal(err)
+	html := renderPreparationHTML(t, prep, "Laser Ammo")
+	rows := preparationRenderedRows(t, html)
+	if len(rows) != 1 {
+		t.Fatalf("rendered multi-source rows = %d, want 1", len(rows))
 	}
-	tmpl := template.Must(template.New("pipelines").Funcs(template.FuncMap{
-		"battleNum":   func(v int64) string { return strconv.FormatInt(v, 10) },
-		"geo":         func(prefix string, v int) string { return prefix },
-		"sectiontabs": func(any) template.HTML { return "" },
-	}).Parse(string(raw)))
-	v := &view{
-		View: "preparation", Revision: 4,
-		Selected:    pipeline.Job{ID: 5, Definition: pipeline.Definition{Name: "Laser Ammo", Mode: "build_new"}},
-		Preparation: prep,
+	status := preparationRenderedCell(t, rows[0], "status")
+	wantStatus := `<span class="pipeline-badge is-shortage">Shortage: buy 1</span> <span class="pipeline-badge is-transfer">Transfer 455</span>`
+	if status != wantStatus {
+		t.Fatalf("multi-source status cell = %q, want %q", status, wantStatus)
 	}
-	var out strings.Builder
-	if err := tmpl.ExecuteTemplate(&out, "content", v); err != nil {
-		t.Fatal(err)
+	if strings.Contains(status, "Transfer 1<") || strings.Contains(status, "Transfer 454") {
+		t.Fatalf("multi-source status cell still splits source quantities: %q", status)
 	}
-	html := out.String()
-	parts := strings.Split(html, `data-pipeline-prep-cell="status"`)
-	if len(parts) != 3 {
-		t.Fatalf("rendered status cells = %d, want 2", len(parts)-1)
-	}
-	firstCell := parts[1][:strings.Index(parts[1], "</td>")]
-	secondCell := parts[2][:strings.Index(parts[2], "</td>")]
-	firstChips := firstCell[strings.Index(firstCell, ">")+1:]
-	secondChips := secondCell[strings.Index(secondCell, ">")+1:]
-	if !strings.Contains(firstChips, `pipeline-badge is-transfer">Transfer 1<`) ||
-		!strings.Contains(firstChips, `pipeline-badge is-shortage">Shortage: buy 1<`) ||
-		strings.Contains(firstChips, "Transfer 454") {
-		t.Fatalf("primary status cell = %s", firstCell)
-	}
-	if !strings.Contains(secondChips, `pipeline-badge is-transfer">Transfer 454<`) ||
-		strings.Contains(secondChips, "Transfer 1<") || strings.Contains(secondChips, "Shortage") {
-		t.Fatalf("continuation status cell = %s", secondCell)
+	if strings.Contains(html, `is-continuation`) || strings.Contains(html, `data-pipeline-prep-cell="transfers"`) {
+		t.Fatal("multi-source template still renders route rows")
 	}
 }
 
@@ -542,12 +539,19 @@ func TestPreparationInventionInputsConsumeAtInventionSiteWithoutTransfer(t *test
 		t.Fatalf("invention preparation rows = %+v, want 1", prep.Rows)
 	}
 	row := prep.Rows[0]
-	if row.SiteName != "F2OY-X - Copy Invention" || row.HasTransfer ||
-		row.Transfer.Quantity != 0 || len(row.StockElsewhereAt) != 0 || row.StockHere != 100 {
+	if row.SiteName != "F2OY-X - Copy Invention" ||
+		len(row.StockElsewhereAt) != 0 || row.StockHere != 100 {
 		t.Fatalf("invention input preparation = %+v, want local stock at invention site without transfer", row)
+	}
+	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 ||
+		len(prep.Items[0].Sites[0].Transfers) != 0 {
+		t.Fatalf("invention input site allocation = %+v, want no transfer", prep.Items)
 	}
 	if strings.Join(row.Conditions, "|") != "Ready" || row.Status != "Ready" {
 		t.Fatalf("invention input status = %q conditions=%q, want Ready", row.Status, row.Conditions)
+	}
+	if strings.Join(prep.Items[0].Sites[0].Conditions, "|") != "Ready" {
+		t.Fatalf("invention input site conditions = %q, want Ready", prep.Items[0].Sites[0].Conditions)
 	}
 }
 
@@ -618,7 +622,7 @@ func renderPreparationHTML(t *testing.T, prep preparationView, jobName string) s
 	return out.String()
 }
 
-func TestPreparationRouteRowsShowOwnSupplyKindAndFromColumn(t *testing.T) {
+func TestPreparationSiteRowSumsTransferKindsWithoutFromColumn(t *testing.T) {
 	t1 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	steps := preparationTestSteps()[:1]
 	projection := &pipeline.JobProjection{
@@ -647,76 +651,82 @@ func TestPreparationRouteRowsShowOwnSupplyKindAndFromColumn(t *testing.T) {
 	names := map[int64]string{1401: "Auto-Integrity Preservation Seal", 587: "Rifter"}
 	locations := map[int64]string{777: "Caps", 888: "A Station", 999: "Z Factory"}
 	prep := buildPreparationView(steps, projection, names, locations)
-	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 {
-		t.Fatalf("preparation model = %+v", prep.Items)
+	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 || len(prep.Rows) != 1 {
+		t.Fatalf("preparation model = %+v rows = %+v, want one item/site row", prep.Items, prep.Rows)
 	}
 	site := prep.Items[0].Sites[0]
-	if len(site.Conditions) != 0 {
-		t.Fatalf("site-level conditions duplicated route shipments: %q", site.Conditions)
+	wantConditions := "Transfer 624|Future shipment 777"
+	if strings.Join(site.Conditions, "|") != wantConditions ||
+		site.Status != "Transfer 624 · Future shipment 777" {
+		t.Fatalf("site status = %q conditions=%q, want each supply kind once", site.Status, site.Conditions)
 	}
-	if site.Status != "Transfer 624 · Future shipment 777" {
-		t.Fatalf("site status = %q, want each route quantity once", site.Status)
+	if len(site.Transfers) != 2 {
+		t.Fatalf("site internal transfers = %+v, want two allocated routes", site.Transfers)
 	}
-	if len(prep.Rows) != 2 {
-		t.Fatalf("preparation rows = %+v, want 2 source routes", prep.Rows)
+	var hangarQty, productionQty int64
+	for _, transfer := range site.Transfers {
+		hangarQty += transfer.HangarQuantity
+		productionQty += transfer.ProductionQuantity
 	}
-	first, second := prep.Rows[0], prep.Rows[1]
-	if first.Transfer.From != "A Station" || first.Transfer.Quantity != 624 ||
-		first.Transfer.HangarQuantity != 624 || first.Transfer.ProductionQuantity != 0 ||
-		second.Transfer.From != "Z Factory" || second.Transfer.Quantity != 777 ||
-		second.Transfer.ProductionQuantity != 777 || second.Transfer.HangarQuantity != 0 {
-		t.Fatalf("route quantities = %+v / %+v", first.Transfer, second.Transfer)
+	if hangarQty != 624 || productionQty != 777 {
+		t.Fatalf("site internal transfer supply quantities = hangar %d production %d", hangarQty, productionQty)
 	}
-	if !first.Primary || second.Primary {
-		t.Fatalf("route primary flags = %v / %v", first.Primary, second.Primary)
+	row := prep.Rows[0]
+	if row.Requested != 1401 || row.StockElsewhere != 624 || row.InboundTotal != 777 ||
+		row.Combined != 1401 || row.ToBuy != 0 || row.ToMake != 0 || row.Unknown {
+		t.Fatalf("destination row totals = %+v", row)
 	}
-	if got := strings.Join(first.Conditions, "|"); got != "Transfer 624" || first.Status != "Transfer 624" {
-		t.Fatalf("hangar route status = %q conditions=%q, want only its own Transfer 624", first.Status, got)
+	if strings.Join(row.Conditions, "|") != wantConditions ||
+		row.Status != "Transfer 624 · Future shipment 777" {
+		t.Fatalf("destination row status = %q conditions=%q", row.Status, row.Conditions)
 	}
-	if got := strings.Join(second.Conditions, "|"); got != "Future shipment 777" || second.Status != "Future shipment 777" {
-		t.Fatalf("production route status = %q conditions=%q, want only its own Future shipment 777", second.Status, got)
+	for _, want := range []string{
+		"Transfer 624", "Future shipment 777", "A Station", "Z Factory", "2026-12-21 10:00",
+	} {
+		if !strings.Contains(row.Search, want) {
+			t.Fatalf("destination row filter = %q missing %q", row.Search, want)
+		}
+	}
+	for _, gone := range []string{"available now", "pilot", "division 1"} {
+		if strings.Contains(row.Search, gone) {
+			t.Fatalf("destination row filter %q still contains route-only detail %q", row.Search, gone)
+		}
 	}
 
 	html := renderPreparationHTML(t, prep, "Auto-Integrity Seal")
-	for _, want := range []string{
-		`data-pipeline-prep-sort-col="transfers"`,
-		`data-pipeline-prep-sort="transfers">From</button>`,
+	for _, gone := range []string{
+		`data-pipeline-prep-sort="transfers"`, `data-pipeline-prep-sort-col="transfers"`,
+		`data-pipeline-prep-cell="transfers"`, `pipeline-prep-route`,
+		`data-sort-source=`, `data-sort-destination=`, `>From</button>`,
+		">Transfers</button>", "→",
 	} {
-		if !strings.Contains(html, want) {
-			t.Fatalf("preparation template missing %q", want)
+		if strings.Contains(html, gone) {
+			t.Fatalf("preparation template still renders %q, want no From/source column", gone)
 		}
-	}
-	if strings.Contains(html, ">Transfers</button>") || strings.Contains(html, "→") {
-		t.Fatal("preparation template still labels or renders the old Transfers route")
 	}
 	rows := preparationRenderedRows(t, html)
-	if len(rows) != 2 {
-		t.Fatalf("rendered preparation rows = %d, want 2", len(rows))
+	if len(rows) != 1 {
+		t.Fatalf("rendered preparation rows = %d, want 1 item/site row", len(rows))
 	}
-	if !strings.Contains(rows[0], `data-sort-source="A Station" data-sort-destination="Caps"`) ||
-		!strings.Contains(rows[1], `data-sort-source="Z Factory" data-sort-destination="Caps"`) {
-		t.Fatalf("route sort attributes missing: %s / %s", rows[0], rows[1])
+	if got := preparationRenderedCell(t, rows[0], "site"); got != "<strong>Caps</strong>" {
+		t.Fatalf("Consuming site cell = %q, want destination only", got)
 	}
-	if got := preparationRenderedCell(t, rows[0], "transfers"); got != `<span class="pipeline-prep-origin" title="available now">A Station</span>` {
-		t.Fatalf("first From cell = %q, want origin only with timing title", got)
+	wantStatus := `<span class="pipeline-badge is-transfer">Transfer 624</span> <span class="pipeline-badge is-inbound">Future shipment 777</span>`
+	if got := preparationRenderedCell(t, rows[0], "status"); got != wantStatus {
+		t.Fatalf("status cell = %q, want %q", got, wantStatus)
 	}
-	if got := preparationRenderedCell(t, rows[1], "transfers"); got != `<span class="pipeline-prep-origin" title="2026-12-21 10:00 UTC">Z Factory</span>` {
-		t.Fatalf("second From cell = %q, want origin only with ETA title", got)
-	}
-	for i, row := range rows {
-		if got := preparationRenderedCell(t, row, "site"); got != "<strong>Caps</strong>" {
-			t.Fatalf("row %d Consuming site cell = %q, want destination only", i, got)
+	stockCell := preparationRenderedCell(t, rows[0], "stockelsewhere")
+	for _, want := range []string{
+		"624 / 777", "Stock elsewhere · 624", "Inbound · 777",
+		"A Station", "Z Factory", "2026-12-21 10:00 UTC", "active",
+	} {
+		if !strings.Contains(stockCell, want) {
+			t.Fatalf("stock elsewhere / inbound tooltip = %q missing %q", stockCell, want)
 		}
-	}
-	if got := preparationRenderedCell(t, rows[0], "status"); got != `<span class="pipeline-badge is-transfer">Transfer 624</span>` {
-		t.Fatalf("first status cell = %q, want only Transfer 624", got)
-	}
-	if got := preparationRenderedCell(t, rows[1], "status"); got != `<span class="pipeline-badge is-inbound">Future shipment 777</span>` {
-		t.Fatalf("second status cell = %q, want only Future shipment 777", got)
 	}
 }
 
-func TestPreparationMixedRouteShowsOwnHangarAndProductionAmounts(t *testing.T) {
+func TestPreparationMixedSourceRowShowsAggregatedSupplyKinds(t *testing.T) {
 	t1 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	steps := preparationTestSteps()[:1]
 	projection := &pipeline.JobProjection{
@@ -745,29 +755,115 @@ func TestPreparationMixedRouteShowsOwnHangarAndProductionAmounts(t *testing.T) {
 	locations := map[int64]string{777: "Factory", 888: "Station X"}
 	prep := buildPreparationView(steps, projection, names, locations)
 	if len(prep.Rows) != 1 {
-		t.Fatalf("mixed-source rows = %+v, want one physical route", prep.Rows)
+		t.Fatalf("mixed-source rows = %+v, want one destination row", prep.Rows)
 	}
 	row := prep.Rows[0]
-	if row.Transfer.Quantity != 50 || row.Transfer.HangarQuantity != 20 ||
-		row.Transfer.ProductionQuantity != 30 {
-		t.Fatalf("mixed route breakdown = %+v", row.Transfer)
+	if row.Requested != 50 || row.StockElsewhere != 20 || row.InboundTotal != 30 ||
+		row.Combined != 50 || row.ToBuy != 0 || row.ToMake != 0 {
+		t.Fatalf("mixed destination totals = %+v", row)
 	}
 	if got := strings.Join(row.Conditions, "|"); got != "Transfer 20|Future shipment 30" ||
 		row.Status != "Transfer 20 · Future shipment 30" {
-		t.Fatalf("mixed route status = %q conditions=%q, want both own amounts once", row.Status, got)
+		t.Fatalf("mixed row status = %q conditions=%q, want both supply kinds once", row.Status, got)
+	}
+	if strings.Join(prep.Items[0].Sites[0].Conditions, "|") != "Transfer 20|Future shipment 30" {
+		t.Fatalf("mixed site conditions = %q", prep.Items[0].Sites[0].Conditions)
 	}
 	html := renderPreparationHTML(t, prep, "Mixed route")
 	rows := preparationRenderedRows(t, html)
 	if len(rows) != 1 {
 		t.Fatalf("rendered mixed rows = %d, want 1", len(rows))
 	}
-	if got := preparationRenderedCell(t, rows[0], "transfers"); !strings.Contains(got, "title=") ||
-		!strings.Contains(got, "2026-12-21 10:00 UTC") || !strings.Contains(got, ">Station X<") {
-		t.Fatalf("mixed From cell = %q, want origin and ETA title", got)
+	if strings.Contains(rows[0], `data-pipeline-prep-cell="transfers"`) ||
+		strings.Contains(rows[0], `data-sort-source=`) {
+		t.Fatal("mixed rendered row still has From/source route cells")
 	}
 	status := preparationRenderedCell(t, rows[0], "status")
 	if status != `<span class="pipeline-badge is-transfer">Transfer 20</span> <span class="pipeline-badge is-inbound">Future shipment 30</span>` {
 		t.Fatalf("mixed status cell = %q, want Transfer 20 and Future shipment 30 only", status)
+	}
+	stockCell := preparationRenderedCell(t, rows[0], "stockelsewhere")
+	for _, want := range []string{
+		"20 / 30", "Stock elsewhere · 20", "Inbound · 30",
+		"Station X", "2026-12-21 10:00 UTC",
+	} {
+		if !strings.Contains(stockCell, want) {
+			t.Fatalf("mixed stock elsewhere / inbound tooltip = %q missing %q", stockCell, want)
+		}
+	}
+}
+
+func TestPreparationMultipleProductionSourcesSumFutureShipment(t *testing.T) {
+	t1 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	steps := preparationTestSteps()[:1]
+	projection := &pipeline.JobProjection{
+		Bought: []pipeline.BoughtQuantities{{
+			TypeID: 34, Requested: 80, AllocatedIncoming: 80, Allocated: 80,
+			Consumers: []pipeline.StepDemandQuantities{{
+				ConsumerKey: "target:1", DestinationSiteID: 777, DestinationLocationID: 777,
+				Requested: 80, AllocatedIncoming: 80,
+			}},
+		}},
+		Reservations: []pipeline.QueueReservation{
+			// Equal production lots from two sources both need shipping to Factory.
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 40, SourceKind: pipeline.Production,
+				SourceLocationID: 888, SourceSiteID: 888, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, ETA: t1,
+				Evidence: []pipeline.SupplyEvidence{{JobID: 55, InstallerID: 7, Status: "active", EndDate: t1}}},
+			{ConsumerKey: "target:1", TypeID: 34, Quantity: 40, SourceKind: pipeline.Production,
+				SourceLocationID: 999, SourceSiteID: 999, DestinationSiteID: 777, DestinationLocationID: 777,
+				NeedsShipping: true, ETA: t1,
+				Evidence: []pipeline.SupplyEvidence{{JobID: 56, InstallerID: 7, Status: "active", EndDate: t1}}},
+		},
+	}
+	names := map[int64]string{34: "Tritanium", 587: "Rifter"}
+	locations := map[int64]string{777: "Factory", 888: "Station X", 999: "Station Y"}
+	prep := buildPreparationView(steps, projection, names, locations)
+	if len(prep.Rows) != 1 {
+		t.Fatalf("production-source rows = %+v, want one destination row", prep.Rows)
+	}
+	row := prep.Rows[0]
+	if row.Requested != 80 || row.StockElsewhere != 0 || row.InboundTotal != 80 ||
+		row.Combined != 80 || row.ToBuy != 0 || row.ToMake != 0 {
+		t.Fatalf("production-source totals = %+v", row)
+	}
+	if strings.Join(row.Conditions, "|") != "Future shipment 80" || row.Status != "Future shipment 80" {
+		t.Fatalf("production-source status = %q conditions=%q, want summed Future shipment 80", row.Status, row.Conditions)
+	}
+	if len(row.Inbound) != 2 {
+		t.Fatalf("production-source inbound tooltip entries = %+v, want both sources", row.Inbound)
+	}
+	bySource := map[string]int64{}
+	for _, inbound := range row.Inbound {
+		bySource[inbound.Source] += inbound.Quantity
+		if inbound.Reason != "future shipment" {
+			t.Fatalf("production-source inbound reason = %q", inbound.Reason)
+		}
+	}
+	if bySource["Station X"] != 40 || bySource["Station Y"] != 40 {
+		t.Fatalf("production-source inbound by source = %+v", bySource)
+	}
+	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 ||
+		len(prep.Items[0].Sites[0].Transfers) != 2 ||
+		prep.Items[0].Sites[0].Status != "Future shipment 80" {
+		t.Fatalf("production-source internal site allocation = %+v", prep.Items)
+	}
+	html := renderPreparationHTML(t, prep, "Production sources")
+	rows := preparationRenderedRows(t, html)
+	if len(rows) != 1 {
+		t.Fatalf("rendered production-source rows = %d, want 1", len(rows))
+	}
+	if got := preparationRenderedCell(t, rows[0], "status"); got != `<span class="pipeline-badge is-inbound">Future shipment 80</span>` {
+		t.Fatalf("production-source status cell = %q, want summed Future shipment 80", got)
+	}
+	stockCell := preparationRenderedCell(t, rows[0], "stockelsewhere")
+	for _, want := range []string{"0 / 80", "Inbound · 80", "Station X", "Station Y", "future shipment"} {
+		if !strings.Contains(stockCell, want) {
+			t.Fatalf("production-source inbound tooltip = %q missing %q", stockCell, want)
+		}
+	}
+	if got := strings.Count(stockCell, ">40<"); got != 2 {
+		t.Fatalf("production-source inbound tooltip quantities >40< = %d, want 2", got)
 	}
 }
 
@@ -794,12 +890,25 @@ func TestPreparationUnknownDestinationShipmentKeepsFutureShipmentChip(t *testing
 		t.Fatalf("unknown-destination rows = %+v, want one", prep.Rows)
 	}
 	row := prep.Rows[0]
-	if row.HasTransfer || row.Transfer.Quantity != 0 || !row.Unknown {
-		t.Fatalf("unknown-destination route = %+v, want no transfer", row)
+	if !row.Unknown || row.Requested != 3 || row.InboundTotal != 3 ||
+		row.StockHere != 0 || row.StockElsewhere != 0 {
+		t.Fatalf("unknown-destination row = %+v", row)
 	}
-	for _, want := range []string{"Location unknown", "Future shipment 3"} {
-		if !strings.Contains(row.Status, want) {
-			t.Fatalf("unknown-destination status = %q missing %q", row.Status, want)
-		}
+	if len(prep.Items) != 1 || len(prep.Items[0].Sites) != 1 ||
+		len(prep.Items[0].Sites[0].Transfers) != 0 {
+		t.Fatalf("unknown-destination internal allocation = %+v, want no transfer", prep.Items)
+	}
+	if strings.Join(row.Conditions, "|") != "Location unknown|Future shipment 3" ||
+		row.Status != "Location unknown · Future shipment 3" {
+		t.Fatalf("unknown-destination status = %q conditions=%q", row.Status, row.Conditions)
+	}
+	html := renderPreparationHTML(t, prep, "Unknown destination")
+	rows := preparationRenderedRows(t, html)
+	if len(rows) != 1 {
+		t.Fatalf("rendered unknown-destination rows = %d, want 1", len(rows))
+	}
+	wantStatus := `<span class="pipeline-badge is-unknown">Location unknown</span> <span class="pipeline-badge is-inbound">Future shipment 3</span>`
+	if got := preparationRenderedCell(t, rows[0], "status"); got != wantStatus {
+		t.Fatalf("unknown-destination status cell = %q, want %q", got, wantStatus)
 	}
 }

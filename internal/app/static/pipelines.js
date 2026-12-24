@@ -272,14 +272,12 @@
   }
 
   // --- Preparation column sorting ------------------------------
-  // One table lists an item at its consuming site, one row per physical
-  // transfer route. Every header is a button; numeric and combined
-  // columns sort by their raw values, text columns alphabetically, and
-  // Transfers sorts by canonical source then destination so matching
-  // routes group across items. Rows without a transfer stay last in both
-  // directions. Ties keep the server's item/site order.
+  // One table lists an item at each consuming site. Every header is a
+  // button; numeric columns sort by their raw values and text columns
+  // alphabetically. Empty cells stay last in both directions and ties keep
+  // the server's item/site order.
   var PREP_SORT_COLUMNS = {
-    item: "text", transfers: "route", site: "text", needed: "number",
+    item: "text", site: "text", needed: "number",
     stockhere: "number", stockelsewhere: "number", tobuy: "number",
     tomake: "number", status: "text"
   };
@@ -287,15 +285,6 @@
   function prepSortKey(row, key, kind) {
     var cell = row.querySelector('[data-pipeline-prep-cell="' + key + '"]');
     if (!cell) return { missing: true, num: 0, text: "" };
-    if (kind === "route") {
-      var source = (cell.getAttribute("data-sort-source") || "").trim().toLowerCase();
-      var destination = (cell.getAttribute("data-sort-destination") || "").trim().toLowerCase();
-      if (!source || !destination) return { missing: true, num: 0, text: "" };
-      // A newline is lower than every printable character, so comparing
-      // source + newline + destination orders by source first and then by
-      // destination without prefix names colliding.
-      return { missing: false, num: 0, text: source + "\n" + destination };
-    }
     var raw = (cell.getAttribute("data-sort") || "").trim();
     if (!raw) return { missing: true, num: 0, text: "" };
     if (kind === "text") return { missing: false, num: 0, text: raw.toLowerCase() };
@@ -319,7 +308,7 @@
         return a.index - b.index;
       }
       var compare;
-      if (kind === "text" || kind === "route") compare = ka.text < kb.text ? -1 : ka.text > kb.text ? 1 : 0;
+      if (kind === "text") compare = ka.text < kb.text ? -1 : ka.text > kb.text ? 1 : 0;
       else compare = ka.num - kb.num;
       return (compare * dir) || (a.index - b.index);
     });

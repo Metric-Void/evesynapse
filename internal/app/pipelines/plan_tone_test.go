@@ -184,7 +184,7 @@ func TestPlanToneDirectIncomingCoversFinishedAndUnfinishedRuns(t *testing.T) {
 		wantPart                    string
 	}{
 		{status: "finished", wantTone: "finished-fits", wantState: "finished", wantPart: "Finished · no remaining runs"},
-		{status: "started", wantTone: "fits", wantState: "running", wantPart: "Covered · no remaining runs"},
+		{status: "started", wantTone: "started-short", wantState: "running", wantPart: "Started · supply short"},
 		{status: "not_started", wantTone: "fits", wantState: "covered", wantPart: "Covered · no remaining runs"},
 	} {
 		t.Run("incoming-"+tc.status, func(t *testing.T) {
