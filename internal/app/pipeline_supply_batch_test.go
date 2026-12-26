@@ -51,13 +51,14 @@ func attachPipelineQueryTracer(t *testing.T, app *Application) *pipelineQueryTra
 	return tracer
 }
 
-// seedPipelineDeliveredGapUser seeds one personal owner whose asset snapshot is
-// older than a set of delivered jobs. Every job's OutputLocationID is an
-// office item ID that must resolve through its facility/station IDs.
-func seedPipelineDeliveredGapUser(t *testing.T, app *Application, q *db.Queries, userID, characterID int64, jobBase int64, jobCount int) db.Character {
+// seedPipelineNewerDeliveriesUser seeds one personal owner whose asset snapshot
+// is older than a set of delivered jobs. Every job's OutputLocationID is an
+// office item ID; delivered jobs must not require site metadata lookup or add
+// supply.
+func seedPipelineNewerDeliveriesUser(t *testing.T, app *Application, q *db.Queries, userID, characterID int64, jobBase int64, jobCount int) db.Character {
 	t.Helper()
 	ctx := context.Background()
-	ch := seedCharacter(t, q, userID, characterID, fmt.Sprintf("Delivered Gap Pilot %d", characterID))
+	ch := seedCharacter(t, q, userID, characterID, fmt.Sprintf("Newer Deliveries Pilot %d", characterID))
 	seedPipelineSupplyScopes(t, app, ch.CharacterID, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
 		{ItemID: 7000 + characterID, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
@@ -83,7 +84,7 @@ func seedPipelineDeliveredGapUser(t *testing.T, app *Application, q *db.Queries,
 	return ch
 }
 
-func TestPipelineSupplyDeliveredJobSiteQueriesStayConstant(t *testing.T) {
+func TestPipelineSupplyManyNewerDeliveriesStayComplete(t *testing.T) {
 	transport := &countingTransport{}
 	app, _, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
@@ -95,7 +96,7 @@ func TestPipelineSupplyDeliveredJobSiteQueriesStayConstant(t *testing.T) {
 		t.Fatal(err)
 	}
 	const singleCharacterID = int64(90000101)
-	singleChar := seedPipelineDeliveredGapUser(t, app, q, singleUser.ID, singleCharacterID, 9500, 1)
+	singleChar := seedPipelineNewerDeliveriesUser(t, app, q, singleUser.ID, singleCharacterID, 9500, 1)
 	tracer.reset()
 	single, err := app.PipelineSupplySummary(ctx, singleUser.ID)
 	if err != nil {
@@ -103,17 +104,17 @@ func TestPipelineSupplyDeliveredJobSiteQueriesStayConstant(t *testing.T) {
 	}
 	singleQueries := tracer.total.Load()
 	singleSiteQueries := tracer.siteMetadata.Load()
-	if singleSiteQueries != 1 {
-		t.Fatalf("single delivered job site metadata queries = %d, want 1", singleSiteQueries)
+	if singleSiteQueries != 0 {
+		t.Fatalf("single delivered job site metadata queries = %d, want 0", singleSiteQueries)
 	}
-	if single.Complete || single.IncomingUnits != 0 {
+	if !single.Complete || single.StockUnits != 5 || single.IncomingUnits != 0 {
 		t.Fatalf("single delivered job summary = %+v", single)
 	}
 	if len(single.Notes) != 0 {
 		t.Fatalf("single delivered job notes = %+v", single.Notes)
 	}
-	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != singleChar.CharacterID {
-		t.Fatalf("single delivered job refresh priority = %v, want [%d]", ids, singleChar.CharacterID)
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("single delivered job refresh priority = %v, want none (character %d)", ids, singleChar.CharacterID)
 	}
 
 	const jobCount = 12
@@ -122,7 +123,7 @@ func TestPipelineSupplyDeliveredJobSiteQueriesStayConstant(t *testing.T) {
 		t.Fatal(err)
 	}
 	const manyCharacterID = int64(90000102)
-	manyChar := seedPipelineDeliveredGapUser(t, app, q, manyUser.ID, manyCharacterID, 9600, jobCount)
+	manyChar := seedPipelineNewerDeliveriesUser(t, app, q, manyUser.ID, manyCharacterID, 9600, jobCount)
 	tracer.reset()
 	many, err := app.PipelineSupplySummary(ctx, manyUser.ID)
 	if err != nil {
@@ -130,20 +131,20 @@ func TestPipelineSupplyDeliveredJobSiteQueriesStayConstant(t *testing.T) {
 	}
 	manyQueries := tracer.total.Load()
 	manySiteQueries := tracer.siteMetadata.Load()
-	if manySiteQueries != 1 {
-		t.Fatalf("many delivered jobs site metadata queries = %d, want 1", manySiteQueries)
+	if manySiteQueries != 0 {
+		t.Fatalf("many delivered jobs site metadata queries = %d, want 0", manySiteQueries)
 	}
 	if manyQueries != singleQueries {
 		t.Fatalf("query count grew with delivered jobs: 1 job=%d, %d jobs=%d", singleQueries, jobCount, manyQueries)
 	}
-	if many.Complete || many.IncomingUnits != 0 {
+	if !many.Complete || many.StockUnits != 5 || many.IncomingUnits != 0 {
 		t.Fatalf("many delivered jobs summary = %+v", many)
 	}
 	if len(many.Notes) != 0 {
-		t.Fatalf("many delivered jobs notes = %+v, want none for normal delays", many.Notes)
+		t.Fatalf("many delivered jobs notes = %+v", many.Notes)
 	}
-	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != manyChar.CharacterID {
-		t.Fatalf("many delivered jobs refresh priority = %v, want deduplicated [%d]", ids, manyChar.CharacterID)
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("many delivered jobs refresh priority = %v, want none (character %d)", ids, manyChar.CharacterID)
 	}
 	if transport.calls.Load() != 0 {
 		t.Fatalf("supply summary made %d live ESI calls", transport.calls.Load())

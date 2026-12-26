@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"evesynapse/internal/app/module"
-	"evesynapse/internal/esi"
 	"evesynapse/internal/pipeline"
 )
 
@@ -108,107 +106,6 @@ func pipelineStaleJobOwners(jobs pipelineJobSnapshot, now time.Time) []pipelineS
 	return out
 }
 
-// pipelineJobAssetTime returns the newest selected asset snapshot timestamp
-// for the job's exact owner/kind and output site. AssetTimes carries one
-// timestamp per selected authorized owner/site/division key, so a same-site
-// snapshot belonging to another owner or the other owner kind cannot match.
-func pipelineJobAssetTime(stock pipelineStockSnapshot, job pipelineSelectedJob, locationID int64) (time.Time, bool) {
-	var newest time.Time
-	found := false
-	for key, at := range stock.AssetTimes {
-		if at.IsZero() || key.OwnerID != job.OwnerID || key.Corporate != job.SnapshotCorporate ||
-			key.LocationID != locationID {
-			continue
-		}
-		if job.SnapshotCorporate {
-			if key.Division <= 0 {
-				continue
-			}
-		} else if key.Division != 0 {
-			continue
-		}
-		if !found || at.After(newest) {
-			newest = at
-			found = true
-		}
-	}
-	return newest, found
-}
-
-func pipelineJobDeliveredAt(job pipelineSelectedJob) time.Time {
-	deliveredAt := job.FetchedAt
-	if completed, err := time.Parse(time.RFC3339Nano, job.CompletedDate); err == nil {
-		deliveredAt = completed
-	}
-	return deliveredAt
-}
-
-// pipelineJobAssetWindow returns the oldest and newest selected asset snapshot
-// timestamps for the job's exact owner and owner kind.
-func pipelineJobAssetWindow(stock pipelineStockSnapshot, job pipelineSelectedJob) (oldest, newest time.Time, ok bool) {
-	for key, at := range stock.AssetTimes {
-		if at.IsZero() || key.OwnerID != job.OwnerID || key.Corporate != job.SnapshotCorporate {
-			continue
-		}
-		if !ok || at.Before(oldest) {
-			oldest = at
-		}
-		if !ok || at.After(newest) {
-			newest = at
-		}
-		ok = true
-	}
-	return oldest, newest, ok
-}
-
-// pipelineDeliveryMayBeHidden reports whether a delivered job was observed
-// after the selected asset snapshot for its output location, so the delivered
-// items may not be visible in assets yet. The clock is never used as delivery
-// evidence.
-func pipelineDeliveryMayBeHidden(stock pipelineStockSnapshot, job pipelineSelectedJob, locationID int64) bool {
-	if job.Status != "delivered" {
-		return false
-	}
-	assetAt, ok := pipelineJobAssetTime(stock, job, locationID)
-	if !ok {
-		return false
-	}
-	return assetAt.Before(pipelineJobDeliveredAt(job))
-}
-
-func (app *Application) pipelineMarkCharacterPriority(characterID int64) {
-	app.priorityMu.Lock()
-	if app.priorityChars == nil {
-		app.priorityChars = make(map[int64]bool)
-	}
-	app.priorityChars[characterID] = true
-	app.priorityMu.Unlock()
-}
-
-// requestPipelineWorkerRefresh asks the existing worker freshness path to
-// refresh the source behind an uncertain delivery gap. It queues
-// priority/freshness hints only and never calls ESI itself.
-func (app *Application) requestPipelineWorkerRefresh(ctx context.Context, userID int64, job pipelineSelectedJob, kind string) {
-	now := time.Now().UTC()
-	if job.SnapshotCorporate {
-		characters, err := app.queries.ListCharactersByUser(ctx, userID)
-		if err != nil {
-			return
-		}
-		for _, ch := range characters {
-			mapping, err := app.queries.GetCharacterCorporation(ctx, ch.CharacterID)
-			if err != nil || mapping.CorporationID != job.OwnerID {
-				continue
-			}
-			app.pipelineMarkCharacterPriority(ch.CharacterID)
-			app.activity.boost(ch.CharacterID, kind, now)
-		}
-		return
-	}
-	app.pipelineMarkCharacterPriority(job.OwnerID)
-	app.activity.boost(job.OwnerID, kind, now)
-}
-
 func pipelineSupplyTypeIDs(stock []pipeline.StockLot, incoming []pipeline.ProductionLot) []int64 {
 	set := make(map[int64]bool, len(stock)+len(incoming))
 	for _, lot := range stock {
@@ -237,50 +134,6 @@ func pipelineAddUnits(total, quantity int64) (int64, error) {
 		return 0, fmt.Errorf("pipeline supply quantity overflow")
 	}
 	return total + quantity, nil
-}
-
-// pipelineDeliveredJobSites resolves physical sites for delivered production
-// jobs eligible for the delivery-gap check in one shared metadata sweep. It
-// keeps the same user-independent stored-SDE scope as the single-job resolver
-// and performs no remote structure lookups. Jobs without a resolved site are
-// omitted so callers fall back to their OutputLocationID.
-func (app *Application) pipelineDeliveredJobSites(ctx context.Context, stock pipelineStockSnapshot, jobs []pipelineSelectedJob) map[int]int64 {
-	candidates := map[int64]bool{}
-	var eligible []int
-	for i, job := range jobs {
-		if job.Status != "delivered" || !pipelineProductionActivity(job.ActivityID) {
-			continue
-		}
-		oldestAsset, _, hasOwnerAssets := pipelineJobAssetWindow(stock, job)
-		if !hasOwnerAssets || pipelineJobDeliveredAt(job).Before(oldestAsset) {
-			continue
-		}
-		eligible = append(eligible, i)
-		for _, id := range []int64{job.LocationID, job.OutputLocationID, job.FacilityID, job.StationID} {
-			if id > 0 {
-				candidates[id] = true
-			}
-		}
-	}
-	out := make(map[int]int64, len(eligible))
-	if len(eligible) == 0 {
-		return out
-	}
-	meta := &pipelineSiteMetadata{stations: map[int64]bool{}, structures: map[int64]bool{}}
-	if err := app.pipelineLoadSiteMetadata(ctx, 0, nil, candidates, meta); err != nil {
-		return out
-	}
-	for _, i := range eligible {
-		job := jobs[i]
-		ownerKind := "character"
-		if job.SnapshotCorporate {
-			ownerKind = "corporation"
-		}
-		if site, ok := pipelineResolveJobSite(ownerKind, job.IndustryJob, nil, meta); ok {
-			out[i] = site
-		}
-	}
-	return out
 }
 
 // pipelineConvertedSupply builds one reusable, filtered and converted selected
@@ -334,43 +187,6 @@ func (app *Application) pipelineConvertedSupply(ctx context.Context, userID int6
 		}
 		out.Complete = false
 		out.Notes = append(out.Notes, fmt.Sprintf("industry job %d production output is unavailable", id))
-	}
-
-	sites := app.pipelineDeliveredJobSites(ctx, stock, jobs.Jobs)
-	refreshed := make(map[string]bool)
-	for i, job := range jobs.Jobs {
-		if job.Status != "delivered" || !pipelineProductionActivity(job.ActivityID) {
-			continue // only selected production deliveries can have a delivery gap
-		}
-		ownerKind := "character"
-		if job.SnapshotCorporate {
-			ownerKind = "corporation"
-		}
-		oldestAsset, _, hasOwnerAssets := pipelineJobAssetWindow(stock, job)
-		if !hasOwnerAssets || pipelineJobDeliveredAt(job).Before(oldestAsset) {
-			continue // no selected asset comparison, or all asset data is newer than the delivery
-		}
-		// A delivered job's output may be an office item ID. Use the
-		// batched, user-independent stored metadata resolution and keep
-		// OutputLocationID as the fallback when no site resolves.
-		locationID := job.OutputLocationID
-		if site, ok := sites[i]; ok {
-			locationID = site
-		}
-		if pipelineDeliveryMayBeHidden(stock, job, locationID) {
-			out.Complete = false
-			// Normal ESI asset delays are expected; keep the completeness
-			// guard and worker refresh without generating a notice.
-			assetKind := esi.SnapAssets
-			if job.SnapshotCorporate {
-				assetKind = esi.SnapCorpAssets
-			}
-			key := "assets:" + ownerKind + ":" + strconv.FormatInt(job.OwnerID, 10)
-			if !refreshed[key] {
-				refreshed[key] = true
-				app.requestPipelineWorkerRefresh(ctx, userID, job, assetKind)
-			}
-		}
 	}
 
 	incoming := jobs.ProductionLots

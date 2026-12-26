@@ -196,8 +196,7 @@ func TestPipelineSupplySummaryCountsUnfinishedJobsWithNewerAssets(t *testing.T) 
 			Status: "paused", Runs: 2, OutputLocationID: 60003760},
 		{JobID: 95, ActivityID: 11, BlueprintTypeID: 502, ProductTypeID: 602, InstallerID: ch.CharacterID,
 			Status: "paused", Runs: 1, OutputLocationID: 60003760},
-		// Terminal delivery older than the selected assets contributes nothing
-		// and does not trigger a delivery-gap note.
+		// Terminal delivery older than the selected assets contributes nothing.
 		{JobID: 96, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
 			Status: "delivered", Runs: 4, OutputLocationID: 60003760, CompletedDate: pipelineSupplyTimeAgo(5 * time.Minute)},
 	}, pipelineSupplyTimeAgo(2*time.Minute))
@@ -375,9 +374,8 @@ func TestPipelineSupplySummaryDeliveredTransitionKeepsStock(t *testing.T) {
 
 	// A newer job snapshot marks job 91 delivered after the selected asset
 	// snapshot. Only the newer status removes its incoming lot; stock and the
-	// still-ready job remain. The normal delivery delay stays unnoted and
-	// still requests an asset refresh without ESI.
-	app.takePriorityCharacters()
+	// still-ready job remain. Supply stays complete without a notice, refresh
+	// priority or double counting of the delivered output.
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
 		{JobID: 91, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
 			Status: "delivered", Runs: 2, OutputLocationID: 60003760, CompletedDate: pipelineSupplyTimeAgo(10 * time.Second)},
@@ -388,19 +386,34 @@ func TestPipelineSupplySummaryDeliveredTransitionKeepsStock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 15 {
+	if !got.Complete || got.StockUnits != 5 || got.IncomingUnits != 15 {
 		t.Fatalf("delivered transition summary = %+v", got)
 	}
 	if len(got.Notes) != 0 {
-		t.Fatalf("delivered transition produced notes for normal delay: %+v", got.Notes)
+		t.Fatalf("delivered transition produced notes: %+v", got.Notes)
 	}
-	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != ch.CharacterID {
-		t.Fatalf("delivery gap refresh priority = %v, want [%d]", ids, ch.CharacterID)
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("delivered transition triggered refresh priority: %v", ids)
+	}
+	stateLots, stateNotes, stateComplete, err := app.PipelineQueueSupplyState(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stateComplete || len(stateNotes) != 0 || len(stateLots) == 0 {
+		t.Fatalf("delivered transition queue state complete=%v notes=%v lots=%+v",
+			stateComplete, stateNotes, stateLots)
+	}
+	pageLots, pageNotes, err := app.PipelineQueueSupply(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pageNotes) != 0 || len(pageLots) != len(stateLots) {
+		t.Fatalf("delivered transition page supply notes=%v lots=%d want %d", pageNotes, len(pageLots), len(stateLots))
 	}
 
-	// Once the asset snapshot is newer than the delivery, the gap clears and
-	// the still-ready job keeps counting even though its snapshot is older
-	// than the asset snapshot.
+	// Refreshing selected assets after the delivery keeps the same complete
+	// projection; the still-ready job keeps counting even though its snapshot
+	// is older than the asset snapshot.
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
 		{ItemID: 7006, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
 	}, pipelineSupplyTimeAgo(5*time.Second))
@@ -409,7 +422,18 @@ func TestPipelineSupplySummaryDeliveredTransitionKeepsStock(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !got.Complete || got.StockUnits != 5 || got.IncomingUnits != 15 || len(got.Notes) != 0 {
-		t.Fatalf("cleared delivery gap summary = %+v", got)
+		t.Fatalf("refreshed delivery summary = %+v", got)
+	}
+	clearedLots, clearedNotes, clearedComplete, err := app.PipelineQueueSupplyState(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !clearedComplete || len(clearedNotes) != 0 || len(clearedLots) == 0 {
+		t.Fatalf("refreshed queue state complete=%v notes=%v lots=%+v",
+			clearedComplete, clearedNotes, clearedLots)
+	}
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("refreshed delivery triggered refresh priority: %v", ids)
 	}
 	if transport.calls.Load() != 0 {
 		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())
@@ -467,41 +491,7 @@ func TestPipelineSupplySummaryReadsOwnersIndependentlyAtSameSite(t *testing.T) {
 	}
 }
 
-func TestPipelineJobAssetTimeMatchesOwnerKindAndSite(t *testing.T) {
-	now := time.Now().UTC()
-	jobAt := now.Add(-2 * time.Minute)
-	ownOld := now.Add(-3 * time.Minute)
-	otherNewer := now.Add(-time.Minute)
-	job := pipelineSelectedJob{OwnerID: 42, SnapshotCorporate: false, FetchedAt: jobAt}
-	stock := pipelineStockSnapshot{AssetTimes: map[pipelineAssetTimeKey]time.Time{
-		{OwnerID: 42, Corporate: false, LocationID: 60003760, Division: 0}: ownOld,
-		{OwnerID: 43, Corporate: false, LocationID: 60003760, Division: 0}: otherNewer,
-		{OwnerID: 42, Corporate: true, LocationID: 60003760, Division: 3}:  otherNewer,
-		{OwnerID: 42, Corporate: false, LocationID: 60003761, Division: 0}: otherNewer,
-	}}
-	at, ok := pipelineJobAssetTime(stock, job, 60003760)
-	if !ok || !at.Equal(ownOld) {
-		t.Fatalf("matching owner/kind/site time=%v ok=%v", at, ok)
-	}
-	ownKey := pipelineAssetTimeKey{OwnerID: 42, Corporate: false, LocationID: 60003760, Division: 0}
-	stock.AssetTimes[ownKey] = otherNewer
-	at, ok = pipelineJobAssetTime(stock, job, 60003760)
-	if !ok || !at.Equal(otherNewer) {
-		t.Fatalf("updated own site time=%v ok=%v", at, ok)
-	}
-	corpJob := pipelineSelectedJob{OwnerID: 42, SnapshotCorporate: true, FetchedAt: jobAt}
-	corpKey := pipelineAssetTimeKey{OwnerID: 42, Corporate: true, LocationID: 60003760, Division: 3}
-	stock.AssetTimes[corpKey] = ownOld
-	if at, ok := pipelineJobAssetTime(stock, corpJob, 60003760); !ok || !at.Equal(ownOld) {
-		t.Fatalf("corporate own division time=%v ok=%v", at, ok)
-	}
-	stock.AssetTimes[corpKey] = otherNewer
-	if at, ok := pipelineJobAssetTime(stock, corpJob, 60003760); !ok || !at.Equal(otherNewer) {
-		t.Fatalf("corporate updated division time=%v ok=%v", at, ok)
-	}
-}
-
-func TestPipelineSupplySummaryFlagsDeliveryGapAndRejectsMismatch(t *testing.T) {
+func TestPipelineSupplySummaryRejectsJobOutputMismatch(t *testing.T) {
 	transport := &countingTransport{}
 	app, _, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
@@ -510,14 +500,18 @@ func TestPipelineSupplySummaryFlagsDeliveryGapAndRejectsMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch := seedCharacter(t, q, user.ID, fixtureCharA, "Delivery Pilot")
+	ch := seedCharacter(t, q, user.ID, fixtureCharA, "Mismatch Pilot")
 	seedPipelineSupplyScopes(t, app, ch.CharacterID, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
 		{ItemID: 7003, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
 	}, pipelineSupplyTimeAgo(10*time.Minute))
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
+		// A delivered production job is terminal, contributes no supply and is
+		// not a mismatch.
 		{JobID: 92, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
 			Status: "delivered", Runs: 2, OutputLocationID: 60003760, CompletedDate: pipelineSupplyTimeAgo(time.Minute)},
+		// A ready production job whose product does not match the blueprint
+		// still keeps supply from being reported as complete.
 		{JobID: 93, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 999, InstallerID: ch.CharacterID,
 			Status: "ready", Runs: 1, OutputLocationID: 60003760},
 	}, pipelineSupplyTimeAgo(30*time.Second))
@@ -535,33 +529,36 @@ func TestPipelineSupplySummaryFlagsDeliveryGapAndRejectsMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 0 {
-		t.Fatalf("delivery/mismatch summary = %+v", got)
+		t.Fatalf("mismatch summary = %+v", got)
 	}
-	mismatchNote := false
-	for _, note := range got.Notes {
-		if strings.Contains(note, "delivery may not yet be visible in assets") || strings.Contains(note, "delivered") {
-			t.Fatalf("normal delivery delay produced a note: %+v", got.Notes)
-		}
-		if strings.Contains(note, "production output is unavailable") {
-			mismatchNote = true
-		}
-		if strings.Contains(note, "stale") {
-			t.Fatalf("fresh delivery fixtures reported stale: %+v", got.Notes)
-		}
-	}
-	if !mismatchNote || len(got.Notes) != 1 {
+	if len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "production output is unavailable") {
 		t.Fatalf("expected only the recipe mismatch note, got %+v", got.Notes)
+	}
+	if strings.Contains(strings.Join(got.Notes, " | "), "stale") {
+		t.Fatalf("fresh mismatch fixtures reported stale: %+v", got.Notes)
+	}
+	stateLots, stateNotes, stateComplete, err := app.PipelineQueueSupplyState(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stateComplete || len(stateLots) == 0 || len(stateNotes) != 1 ||
+		!strings.Contains(stateNotes[0], "production output is unavailable") {
+		t.Fatalf("mismatch state complete=%v notes=%v lots=%+v", stateComplete, stateNotes, stateLots)
+	}
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("mismatch summary triggered refresh priority: %v", ids)
 	}
 	if transport.calls.Load() != 0 {
 		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())
 	}
 }
 
-func TestPipelineSupplySummaryDeliveredOfficeUsesKnownFacilitySite(t *testing.T) {
+func TestPipelineSupplySummaryDeliveredOfficeStaysCompleteWithoutLookup(t *testing.T) {
 	transport := &countingTransport{}
 	app, _, q := buildCorpTestApp(t, transport)
 	ctx := context.Background()
 	seedPipelineSupplySDE(t, app)
+	tracer := attachPipelineQueryTracer(t, app)
 	user, err := q.CreateUser(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -571,8 +568,8 @@ func TestPipelineSupplySummaryDeliveredOfficeUsesKnownFacilitySite(t *testing.T)
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
 		{ItemID: 7004, TypeID: 34, Quantity: 5, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar"},
 	}, pipelineSupplyTimeAgo(10*time.Minute))
-	// OutputLocationID is an office item ID, not the station. FacilityID and
-	// StationID independently identify the physical site.
+	// OutputLocationID is an office item ID, not the station. Delivered jobs
+	// need no facility/station lookup and must not affect supply completeness.
 	seedPipelineSupplySnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{
 		{JobID: 96, ActivityID: 1, BlueprintTypeID: 501, ProductTypeID: 601, InstallerID: ch.CharacterID,
 			Status: "delivered", Runs: 1, OutputLocationID: 987654321, FacilityID: 60003760, StationID: 60003760,
@@ -586,18 +583,22 @@ func TestPipelineSupplySummaryDeliveredOfficeUsesKnownFacilitySite(t *testing.T)
 		VALUES($1,'character',$2,$2)`, user.ID, ch.CharacterID); err != nil {
 		t.Fatal(err)
 	}
+	tracer.reset()
 	got, err := app.PipelineSupplySummary(ctx, user.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Complete || got.StockUnits != 5 || got.IncomingUnits != 0 {
+	if !got.Complete || got.StockUnits != 5 || got.IncomingUnits != 0 {
 		t.Fatalf("office delivery summary = %+v", got)
 	}
 	if len(got.Notes) != 0 {
-		t.Fatalf("office delivery produced notes for normal delay: %+v", got.Notes)
+		t.Fatalf("office delivery produced notes: %+v", got.Notes)
 	}
-	if ids := app.takePriorityCharacters(); len(ids) != 1 || ids[0] != ch.CharacterID {
-		t.Fatalf("office delivery refresh priority = %v, want [%d]", ids, ch.CharacterID)
+	if tracer.siteMetadata.Load() != 0 {
+		t.Fatalf("office delivery looked up site metadata %d times", tracer.siteMetadata.Load())
+	}
+	if ids := app.takePriorityCharacters(); len(ids) != 0 {
+		t.Fatalf("office delivery triggered refresh priority: %v", ids)
 	}
 	if transport.calls.Load() != 0 {
 		t.Fatalf("summary made %d live ESI calls", transport.calls.Load())

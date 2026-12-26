@@ -326,6 +326,50 @@ func TestPipelineStep11VerifiedMockESISyncAndNoDoubledStock(t *testing.T) {
 	}
 }
 
+func TestPipelineFinishUsesStockDespiteNewerDeliveries(t *testing.T) {
+	ctx := context.Background()
+	app, _, q := buildCorpTestApp(t, &countingTransport{})
+	step11SeedSDE(t, app)
+	user, err := q.CreateUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := seedCharacter(t, q, user.ID, fixtureCharA, "Stock Pilot")
+	seedPipelineSupplyScopes(t, app, ch.CharacterID, "esi-assets.read_assets.v1 esi-industry.read_character_jobs.v1")
+	now := time.Now().UTC()
+	step8FreshSnapshot(t, q, ch.CharacterID, esi.SnapAssets, []esi.Asset{
+		{ItemID: 7101, TypeID: step11ProductID, Quantity: 5, LocationID: step11StationA, LocationType: "station", LocationFlag: "Hangar"},
+	}, now.Add(-10*time.Minute))
+	job := esi.IndustryJob{
+		JobID: 7011, InstallerID: ch.CharacterID, ActivityID: 1,
+		BlueprintTypeID: step11RecipeID, ProductTypeID: step11ProductID,
+		Runs: 1, Status: "ready", FacilityID: step11StationA, OutputLocationID: step11StationA,
+	}
+	step8FreshSnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{job}, now.Add(-2*time.Minute))
+	cookie := sessionCookie(t, app, user.ID, ch.CharacterID, ch.Name)
+	step11SelectAssetCell(t, app, cookie, "character", ch.CharacterID, fmt.Sprintf("%d:0", step11StationA))
+	step11SelectJob(t, app, cookie, "character", ch.CharacterID, "job:7011")
+	job.Status = "delivered"
+	job.CompletedDate = now.Add(-time.Minute).Format(time.RFC3339Nano)
+	step8FreshSnapshot(t, q, ch.CharacterID, esi.SnapIndustryJobs, esi.IndustryJobs{job}, now)
+	step8WantJobs(t, app, user.ID, 7011)
+	step8WantSummary(t, app, user.ID, 5, 0, true)
+	jobID := step11CreateJob(t, app, user.ID, "Covered", pipeline.ProjectionModeStockTarget, 1)
+	revision, _ := step3State(t, app, user.ID)
+	step3Send(t, app, cookie, url.Values{
+		"action": {"finish_covered"}, "revision": {fmt.Sprint(revision)},
+		"job_id": {fmt.Sprint(jobID)}, "view": {"plan"}, "group": {"final"},
+	}, http.StatusSeeOther)
+	var finished int
+	if err := app.pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_line_progress
+		WHERE job_id=$1 AND line_key='step' AND status='finished'`, jobID).Scan(&finished); err != nil {
+		t.Fatal(err)
+	}
+	if finished != 1 {
+		t.Fatalf("finished %d steps, want 1 covered by existing stock", finished)
+	}
+}
+
 // TestPipelineStep11RevocationAndExpiredGrants checks that a token-dead
 // (expired/revoked refresh token), lost scope or recorded refusal immediately
 // removes selected source lots from supply and queue projections without any
